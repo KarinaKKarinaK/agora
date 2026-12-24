@@ -9,13 +9,13 @@
 agora puts every coding agent you run, and every subagent they start, on one board.
 You see who is working, who is talking to whom, and who is stuck waiting for your answer.
 
-[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=dd9a72&labelColor=1a0c08)](https://github.com/KarinaKKarinaK/agora/actions)
-[![license](https://img.shields.io/badge/license-Apache%202.0-dd9a72?labelColor=1a0c08)](LICENSE)
-[![rust](https://img.shields.io/badge/one%20binary-Rust-dd9a72?labelColor=1a0c08)](Cargo.toml)
-[![mcp](https://img.shields.io/badge/speaks-MCP-dd9a72?labelColor=1a0c08)](#works-with-your-tools)
-[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=dd9a72&labelColor=1a0c08)](https://github.com/KarinaKKarinaK/agora)
+[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=82aaff&labelColor=14151a)](https://github.com/KarinaKKarinaK/agora/actions)
+[![license](https://img.shields.io/badge/license-Apache%202.0-82aaff?labelColor=14151a)](LICENSE)
+[![rust](https://img.shields.io/badge/one%20binary-Rust-82aaff?labelColor=14151a)](Cargo.toml)
+[![mcp](https://img.shields.io/badge/speaks-MCP-82aaff?labelColor=14151a)](#works-with-your-tools)
+[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=82aaff&labelColor=14151a)](https://github.com/KarinaKKarinaK/agora)
 
-<img src="docs/map.png" width="100%" alt="The agora map. Agents are copper, people are white. A ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
+<img src="docs/map.png" width="100%" alt="The agora map. Agents are blue, people are green. An orange ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
 
 </div>
 

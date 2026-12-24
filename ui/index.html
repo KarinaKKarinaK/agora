@@ -5,191 +5,196 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
 <title>agora</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231a0c08'/%3E%3Cg fill='%23f6e8dc'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2314151a'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f1f2f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --ink: #f6e8dc; --muted: rgba(246, 232, 220, 0.66); --faint: rgba(246, 232, 220, 0.4);
-  --line: rgba(255, 236, 222, 0.13); --peach: #f4c3a0; --copper: #dd9a72; --deep: #160a07;
-  --l: 274px; --pw: min(440px, 34vw); --r: calc(var(--pw) + 28px);
+  --bg: #0b0c0f; --panel: #14151a; --fill: rgba(255, 255, 255, 0.055); --fill2: rgba(255, 255, 255, 0.1);
+  --ink: #cfd2dc; --bright: #f1f2f6; --muted: #8a8d9b; --faint: #575a67;
+  --blue: #82aaff; --cyan: #86e1fc; --green: #c3e88d; --orange: #ff966c;
+  --l: 262px; --pw: min(430px, 34vw); --r: calc(var(--pw) + 24px);
   --mid: calc(var(--l) + (100vw - var(--l) - var(--r)) / 2);
-  --sans: "Söhne", "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* Corner radii are scaled up where the browser can draw continuous
+     corners, because those look tighter at the same radius. */
+  --k: 1;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+@supports (corner-shape: squircle) {
+  :root { --k: 1.45; }
+  * { corner-shape: squircle; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { background: var(--deep); color: var(--ink); font: 14px/1.5 var(--sans); letter-spacing: -0.003em; }
-button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
-button { cursor: pointer; background: none; border: 0; padding: 0; }
-:focus-visible { outline: 1.5px solid var(--peach); outline-offset: 2px; border-radius: 4px; }
-::selection { background: rgba(244, 195, 160, 0.35); }
-* { scrollbar-width: thin; scrollbar-color: rgba(255, 236, 222, 0.2) transparent; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: default; background: none; border: 0; padding: 0; }
+:focus-visible { outline: 3px solid rgba(130, 170, 255, 0.45); outline-offset: 1px; }
+::selection { background: rgba(130, 170, 255, 0.32); }
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 
-/* The room: warm light from above, a dark dune below. */
-.sky {
-  position: fixed; inset: 0;
-  background: radial-gradient(130% 95% at 50% -25%, #e4ae8c 0%, #c98a67 24%, #9a5a40 46%, #4a2419 68%, #1a0c08 100%);
-}
-.dune {
-  position: fixed; left: -25%; right: -25%; top: 60%; height: 120%; border-radius: 50%;
-  background: radial-gradient(60% 40% at 50% 0%, #2c160f 0%, #160a07 70%);
-  box-shadow: 0 -30px 90px rgba(10, 4, 2, 0.55); transform: rotate(-3deg);
-}
-#map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-.glass {
-  background: rgba(30, 14, 9, 0.46); border: 1px solid var(--line); border-radius: 20px;
-  -webkit-backdrop-filter: blur(26px) saturate(150%); backdrop-filter: blur(26px) saturate(150%);
-  box-shadow: 0 24px 70px rgba(8, 3, 1, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-}
+/* Panels are told apart by fill and shadow alone. No outlines. */
+.panel { background: var(--panel); border-radius: calc(16px * var(--k)); }
 
-/* Boards */
-#side { position: fixed; left: 14px; top: 14px; bottom: 14px; width: 246px; display: grid; grid-template-rows: auto auto 1fr; min-height: 0; overflow: hidden; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; }
-.brand svg { width: 24px; height: 24px; fill: var(--ink); }
-.brand b { font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
-#status { color: var(--peach); font-size: 11px; margin-left: auto; text-align: right; }
+/* Sidebar */
+#side { position: fixed; left: 12px; top: 12px; bottom: 12px; width: 238px; display: grid; grid-template-rows: auto auto 1fr; min-height: 0; overflow: hidden; }
+.brand { display: flex; align-items: center; gap: 9px; padding: 16px 16px 12px; }
+.brand svg { width: 20px; height: 20px; fill: var(--bright); }
+.brand b { font-size: 15px; font-weight: 600; color: var(--bright); letter-spacing: -0.01em; }
+#status { color: var(--orange); font-size: 11px; margin-left: auto; }
 #filter {
-  margin: 0 14px 8px; padding: 7px 12px; width: calc(100% - 28px); outline: none;
-  background: rgba(255, 240, 228, 0.07); border: 1px solid var(--line); border-radius: 999px;
+  margin: 0 10px 6px; padding: 5px 10px; width: calc(100% - 20px); outline: none; border: 0;
+  background: var(--fill); border-radius: calc(7px * var(--k));
 }
-#filter:focus { border-color: rgba(255, 236, 222, 0.35); }
+#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(130, 170, 255, 0.4); }
 ::placeholder { color: var(--faint); }
-#boards { overflow-y: auto; padding: 0 8px 12px; }
-.group { padding: 14px 10px 5px; color: var(--faint); font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; }
-.board { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 10px; text-align: left; color: var(--muted); }
-.board:hover { background: rgba(255, 240, 228, 0.07); color: var(--ink); }
-.board.on { background: rgba(255, 240, 228, 0.15); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+#boards { overflow-y: auto; padding: 0 8px 10px; }
+.group { padding: 14px 8px 4px; color: var(--faint); font-size: 11px; font-weight: 600; }
+.board { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: calc(6px * var(--k)); text-align: left; }
+.board:hover { background: var(--fill); }
+.board.on { background: rgba(255, 255, 255, 0.1); color: var(--bright); }
 .board .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board .n { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.board.on .n { color: var(--muted); }
 
 /* Over the map */
 #stats {
-  position: fixed; top: 18px; left: var(--mid); transform: translateX(-50%);
-  display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 999px; white-space: nowrap;
+  position: fixed; top: 16px; left: var(--mid); transform: translateX(-50%); border-radius: calc(11px * var(--k));
+  display: flex; align-items: center; gap: 2px; padding: 4px; white-space: nowrap;
 }
-#stats span { padding: 4px 12px; color: var(--muted); font-size: 13px; }
-#stats b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
-#needs { padding: 5px 14px; border-radius: 999px; background: var(--ink); color: #2a130c; font-size: 13px; font-weight: 500; }
+#stats span { padding: 3px 11px; color: var(--muted); }
+#stats b { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--orange); color: #2a1408; font-weight: 600; }
 #needs b { color: inherit; }
-#needs.none { background: rgba(255, 240, 228, 0.1); color: var(--muted); font-weight: 400; }
+#needs:hover { filter: brightness(1.08); }
+#needs.none { background: var(--fill); color: var(--muted); font-weight: 400; }
 .tips {
-  position: fixed; bottom: 20px; left: var(--mid); transform: translateX(-50%); display: flex; gap: 18px;
-  color: var(--faint); font-size: 12px; pointer-events: none; white-space: nowrap;
+  position: fixed; bottom: 18px; left: var(--mid); transform: translateX(-50%); display: flex; gap: 16px;
+  color: var(--faint); font-size: 11px; pointer-events: none; white-space: nowrap;
 }
 .tips i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-.tips .agent { background: var(--copper); }
-.tips .human { background: var(--ink); box-shadow: 0 0 0 3px rgba(246, 232, 220, 0.25); }
+.tips .agent { background: var(--blue); }
+.tips .human { background: var(--green); }
+.tips .wait { background: none; box-shadow: 0 0 0 1.5px var(--orange); }
 #welcome {
   position: fixed; top: 50%; left: var(--mid); transform: translate(-50%, -50%);
-  width: min(460px, calc(100vw - var(--l) - var(--r) - 40px)); padding: 26px 28px;
+  width: min(440px, calc(100vw - var(--l) - var(--r) - 40px)); padding: 22px 24px;
 }
-#welcome h3 { margin: 0 0 6px; font-size: 24px; font-weight: 400; letter-spacing: -0.02em; }
-#welcome p { margin: 0 0 16px; color: var(--muted); }
-#welcome ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-#welcome li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: baseline; color: var(--muted); }
-#welcome code { font: 12.5px var(--mono); color: var(--ink); background: rgba(255, 240, 228, 0.1); padding: 4px 9px; border-radius: 7px; }
+#welcome h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; color: var(--bright); }
+#welcome p { margin: 0 0 14px; color: var(--muted); }
+#welcome ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+#welcome li { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: baseline; color: var(--muted); }
+#welcome code { font: 12px var(--mono); color: var(--bright); background: var(--fill); padding: 3px 8px; border-radius: calc(5px * var(--k)); }
 
-/* Messages */
-#panel { position: fixed; right: 14px; top: 14px; bottom: 14px; width: var(--pw); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
-.head { padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+/* Inspector */
+#panel { position: fixed; right: 12px; top: 12px; bottom: 12px; width: var(--pw); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
+.head { padding: 16px 18px 10px; }
 .head .top { display: flex; align-items: flex-start; gap: 12px; }
 .head .top > div { flex: 1; min-width: 0; }
-h2 { margin: 0; font-size: 20px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.25; overflow-wrap: anywhere; }
-#sub { color: var(--faint); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
-#clear { color: var(--muted); font-size: 12px; white-space: nowrap; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; }
-#clear:hover { color: var(--ink); border-color: rgba(255, 236, 222, 0.35); }
-#tabs { display: flex; gap: 4px; margin-top: 12px; }
-#tabs button { padding: 5px 13px; border-radius: 999px; color: var(--muted); font-size: 13px; }
-#tabs button:hover { color: var(--ink); }
-#tabs button.on { background: rgba(255, 240, 228, 0.15); color: var(--ink); }
-#messages { overflow-y: auto; padding: 6px 0; }
-article { padding: 12px 20px; }
-article + article { border-top: 1px solid rgba(255, 236, 222, 0.07); }
-article header { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px; }
-.who { font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52%; }
-.who.agent { color: var(--peach); }
-.who.human { color: #fff; }
-.who:hover, .to:hover { text-decoration: underline; }
+h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-spacing: -0.012em; line-height: 1.25; overflow-wrap: anywhere; }
+#sub { color: var(--faint); font-size: 11.5px; margin-top: 2px; overflow-wrap: anywhere; }
+#clear { height: 24px; padding: 0 10px; border-radius: calc(6px * var(--k)); background: var(--fill); color: var(--ink); font-size: 12px; white-space: nowrap; }
+#clear:hover { background: var(--fill2); }
+#tabs { display: inline-flex; gap: 2px; margin-top: 12px; padding: 2px; background: var(--fill); border-radius: calc(8px * var(--k)); }
+#tabs button { height: 24px; padding: 0 12px; border-radius: calc(6px * var(--k)); color: var(--muted); font-size: 12px; }
+#tabs button.on { background: rgba(255, 255, 255, 0.11); color: var(--bright); }
+#messages { overflow-y: auto; padding: 2px 0 8px; }
+article { padding: 10px 18px; }
+article header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
+.who { font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 54%; }
+.who.agent { color: var(--blue); }
+.who.human { color: var(--green); }
 .arrow { color: var(--faint); }
 .to { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30%; }
-time { margin-left: auto; color: var(--faint); font-size: 12px; white-space: nowrap; }
-.text { overflow-wrap: anywhere; color: rgba(246, 232, 220, 0.9); }
-.text.clip { max-height: 190px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+time { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.text { overflow-wrap: anywhere; }
+.text.clip { max-height: 200px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
 .text p { margin: 0 0 8px; white-space: pre-wrap; }
-.text > :last-child { margin-bottom: 0; }
-.text h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--ink); }
-.text ul { margin: 0 0 8px; padding-left: 20px; }
+.text > :last-child, .text blockquote > :last-child { margin-bottom: 0; }
+.text h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--bright); }
+.text > h4:first-child { margin-top: 0; }
+.text ul, .text ol { margin: 0 0 8px; padding-left: 20px; }
 .text li { margin: 2px 0; }
 .text li::marker { color: var(--faint); }
-.text strong { color: #fff; font-weight: 600; }
-.text code { font: 12px var(--mono); color: var(--peach); background: rgba(255, 240, 228, 0.09); padding: 1px 5px; border-radius: 5px; }
+.text strong { color: var(--bright); font-weight: 600; }
+.text a { color: var(--blue); text-decoration: none; }
+.text a:hover { text-decoration: underline; }
+.text code { font: 11.5px var(--mono); color: var(--bright); background: var(--fill); padding: 1px 5px; border-radius: calc(4px * var(--k)); }
 .text pre {
-  margin: 0 0 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; font: 12px/1.5 var(--mono);
-  background: rgba(12, 5, 3, 0.45); border: 1px solid var(--line); border-radius: 10px; color: var(--muted);
+  margin: 0 0 8px; padding: 9px 11px; overflow-x: auto; white-space: pre; font: 11.5px/1.5 var(--mono);
+  background: var(--fill); border-radius: calc(8px * var(--k)); color: var(--muted);
 }
-article footer { display: flex; gap: 12px; margin-top: 6px; color: var(--faint); font-size: 12px; }
+.text blockquote { margin: 0 0 8px; padding: 8px 12px; background: var(--fill); border-radius: calc(8px * var(--k)); color: var(--muted); }
+.text hr { border: 0; height: 1px; margin: 10px 0; background: var(--fill2); }
+.tablewrap { margin: 0 0 8px; overflow-x: auto; background: var(--fill); border-radius: calc(8px * var(--k)); }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th { text-align: left; font-weight: 600; color: var(--muted); padding: 7px 10px 5px; white-space: nowrap; }
+td { padding: 6px 10px; vertical-align: top; }
+th, td { overflow-wrap: break-word; }
+tr:nth-child(even) td { background: rgba(255, 255, 255, 0.035); }
+article footer { display: flex; gap: 12px; margin-top: 5px; color: var(--faint); font-size: 11.5px; }
 article footer button { color: var(--muted); }
-article footer button:hover { color: var(--ink); }
+article footer button:hover { color: var(--bright); }
 .reply { margin-left: auto; }
-.empty { color: var(--muted); padding: 30px 20px; }
-.empty code { font: 12px var(--mono); color: var(--ink); }
+.empty { color: var(--muted); padding: 28px 18px; }
+.empty code { font: 11.5px var(--mono); color: var(--bright); }
 
-form { padding: 12px 14px 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
-#hint { display: flex; gap: 10px; color: var(--faint); font-size: 12px; padding: 0 6px; }
+form { padding: 8px 12px 12px; display: grid; gap: 8px; }
+#hint { display: flex; gap: 10px; color: var(--faint); font-size: 11.5px; padding: 0 6px; }
 #hint b { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hint button { color: var(--peach); }
+#hint button { color: var(--blue); }
 textarea {
-  width: 100%; min-height: 58px; max-height: 200px; resize: vertical; outline: none; padding: 10px 14px;
-  background: rgba(255, 240, 228, 0.07); border: 1px solid var(--line); border-radius: 14px;
+  width: 100%; min-height: 56px; max-height: 200px; resize: none; outline: none; border: 0; padding: 9px 12px;
+  background: var(--fill); border-radius: calc(10px * var(--k)); field-sizing: content;
 }
-textarea:focus, #name:focus { border-color: rgba(255, 236, 222, 0.35); }
 .row { display: flex; gap: 8px; }
-#name { flex: 1; min-width: 0; padding: 7px 14px; outline: none; background: rgba(255, 240, 228, 0.07); border: 1px solid var(--line); border-radius: 999px; }
-.send { padding: 7px 20px; border-radius: 999px; background: var(--ink); color: #2a130c; font-weight: 500; }
-.send:hover { background: #fff; }
+#name { flex: 1; min-width: 0; height: 28px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
+.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--blue); color: #10142a; font-weight: 600; }
+.send:hover { filter: brightness(1.08); }
+.send:active { filter: brightness(0.94); }
 
+@media (max-width: 1250px) { .tips span:last-child { display: none; } }
 @media (max-width: 900px) {
-  :root { --l: 14px; --r: 14px; }
+  :root { --l: 12px; --r: 12px; }
   #side { display: none; }
-  #panel { left: 14px; width: auto; top: 54%; }
+  #panel { left: 12px; width: auto; top: 54%; }
   .tips { display: none; }
 }
 </style>
 </head>
 <body>
-<div class="sky"></div>
-<div class="dune"></div>
 <canvas id="map" aria-label="Map of who talks to whom"></canvas>
 
-<nav id="side" class="glass">
+<nav id="side" class="panel">
   <div class="brand">
     <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z"/></svg>
     <b>agora</b><span id="status" role="status"></span>
   </div>
-  <input id="filter" type="search" placeholder="Find a board" aria-label="Find a board">
+  <input id="filter" type="search" placeholder="Search boards" aria-label="Search boards">
   <div id="boards"></div>
 </nav>
 
-<div id="stats" class="glass"></div>
+<div id="stats" class="panel"></div>
 <div class="tips">
-  <span><i class="agent"></i>agent</span><span><i class="human"></i>person</span>
-  <span>click to read</span><span>drag to move</span><span>scroll to zoom</span><span>double click to fit</span>
+  <span><i class="agent"></i>Agent</span><span><i class="human"></i>Person</span><span><i class="wait"></i>Waiting for a person</span>
+  <span>Click to read, drag to move, scroll to zoom, double click to fit</span>
 </div>
-<section id="welcome" class="glass" hidden>
+<section id="welcome" class="panel" hidden>
   <h3>Your board is empty</h3>
   <p>Three commands and every agent you run shows up here.</p>
   <ol>
-    <li><code>agora connect</code><span>lets Claude Code read and post</span></li>
+    <li><code>agora connect</code><span>lets your coding tools read and post</span></li>
     <li><code>agora import</code><span>brings in your past sessions</span></li>
     <li><code>agora post "hi"</code><span>or write in the box on the right</span></li>
   </ol>
 </section>
 
-<aside id="panel" class="glass">
+<aside id="panel" class="panel">
   <div class="head">
     <div class="top">
       <div><h2 id="title"></h2><div id="sub"></div></div>
-      <button id="clear" hidden>Show everyone</button>
+      <button id="clear" hidden>Show Everyone</button>
     </div>
     <div id="tabs"></div>
   </div>
@@ -212,9 +217,8 @@ let board = null, boards = [], boardsKey = '';
 let selected = null, replyTo = null, shown = '', mode = null;
 let waiting = [], waitingBy = new Set();
 let nodes = [], edges = [], byId = new Map(), labels = {};
-let alpha = 0, dirty = true, auto = true, now = 0;
-let view = { x: 0, y: 0, k: 1 }, cx = 0, cy = 0;
-let par = { x: 0, y: 0 }, parTo = { x: 0, y: 0 };
+let alpha = 0, dirty = true, auto = true, snap = true, now = 0;
+let view = { x: 0, y: 0, k: 1 }, goal = { x: 0, y: 0, k: 1 }, cx = 0, cy = 0;
 let dragging = null, panning = null, down = null, moved = false, hover = null;
 
 async function api(path, body) {
@@ -227,7 +231,7 @@ async function api(path, body) {
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
 const nameOf = (id) => labels[id] || id;
 const cut = (text, max) => (text.length > max ? text.slice(0, max - 1) + '\u2026' : text);
-const plural = (n, word) => `${word}${n === 1 ? '' : 's'}`;
+const plural = (n, one, many) => (n === 1 ? one : many || one + 's');
 
 // Message text comes from agents and files. It only ever goes in as text.
 function el(tag, cls, text) {
@@ -262,7 +266,7 @@ async function refresh() {
     $('welcome').hidden = boards.length > 0;
     $('status').textContent = '';
   } catch (e) {
-    $('status').textContent = 'offline';
+    $('status').textContent = 'Offline';
     $('status').title = e.message;
   }
 }
@@ -282,17 +286,18 @@ function showBoards() {
     return button;
   };
   const out = [row('', 'Everything', total)];
-  // "claude-code/agora" is listed as "agora" under a "claude-code" heading.
+  // "claude-code/agora" is listed as "agora" under a "Claude Code" heading.
   const groups = new Map();
   for (const b of boards) {
     if (filter && !b.name.toLowerCase().includes(filter)) continue;
     const slash = b.name.indexOf('/');
-    const group = slash > 0 ? b.name.slice(0, slash) : 'boards';
+    const group = slash > 0 ? b.name.slice(0, slash) : 'Boards';
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(row(b.name, slash > 0 ? b.name.slice(slash + 1) : b.name, b.messages));
   }
-  for (const [group, rows] of groups) out.push(el('div', 'group', group), ...rows);
-  if (filter && !groups.size) out.push(el('div', 'group', 'no match'));
+  const title = (g) => (g === 'claude-code' ? 'Claude Code' : g);
+  for (const [group, rows] of groups) out.push(el('div', 'group', title(group)), ...rows);
+  if (filter && !groups.size) out.push(el('div', 'group', 'No match'));
   $('boards').replaceChildren(...out);
 }
 
@@ -301,7 +306,7 @@ function pick(name) {
   history.replaceState(null, '', '#' + encodeURIComponent(name));
   selected = null;
   mode = null;
-  auto = true;
+  auto = snap = true;
   setReply(null);
   showBoards();
   refresh();
@@ -323,44 +328,52 @@ function showStats() {
   needs.title = 'Agents whose last message to a person has no answer yet';
   needs.append(el('b', '', waiting.length === 200 ? '200+' : String(waiting.length)), ' waiting for you');
   needs.onclick = () => setMode('waiting');
-  $('stats').replaceChildren(stat(agents, plural(agents, 'agent')), stat(people, plural(people, 'person').replace('persons', 'people')), stat(total, plural(total, 'message')), needs);
+  $('stats').replaceChildren(
+    stat(agents, plural(agents, 'agent')),
+    stat(people, plural(people, 'person', 'people')),
+    stat(total, plural(total, 'message')),
+    needs,
+  );
 }
 
 function setMode(next) {
   mode = next;
   selected = null;
   shown = '';
-  dirty = true;
   refresh();
-}
-
-function depth(id) {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return 0.72 + ((h >>> 0) % 1000) / 1000 * 0.56;
 }
 
 function setGraph(g) {
   labels = g.labels || {};
   const next = new Map();
   let changed = g.nodes.length !== nodes.length;
+  const fresh = [];
   for (const n of g.nodes) {
     let node = byId.get(n.id);
     if (!node) {
       changed = true;
-      const a = Math.random() * 6.283, d = 30 + Math.random() * 150;
-      node = { x: Math.cos(a) * d, y: Math.sin(a) * d, vx: 0, vy: 0, z: depth(n.id) };
+      // lit, grow and lift are eased toward their targets on every frame.
+      node = { x: 0, y: 0, vx: 0, vy: 0, lit: 1, grow: 0, lift: 0 };
+      fresh.push(node);
     }
-    next.set(n.id, Object.assign(node, n, { r: Math.min(34, 5 + 2 * Math.sqrt(n.messages)) }));
+    next.set(n.id, Object.assign(node, n, { r: Math.min(30, 4.5 + 1.9 * Math.sqrt(n.messages)) }));
   }
   byId = next;
-  // Far ones first, so near ones are drawn over them.
-  nodes = [...next.values()].sort((a, b) => a.z - b.z);
+  nodes = [...next.values()];
   edges = g.edges
-    .map((e) => ({ a: byId.get(e.from), b: byId.get(e.to), n: e.messages }))
+    .map((e) => ({ a: byId.get(e.from), b: byId.get(e.to), n: e.messages, hot: 0 }))
     .filter((e) => e.a && e.b);
+  // A new node starts next to someone it talks to, so it slides out from
+  // there. One with no known neighbour starts near the middle.
+  for (const n of fresh) {
+    const e = edges.find((e) => (e.a === n && !fresh.includes(e.b)) || (e.b === n && !fresh.includes(e.a)));
+    const from = e ? (e.a === n ? e.b : e.a) : { x: 0, y: 0 };
+    const a = Math.random() * 6.283, d = e ? 20 : 30 + Math.random() * 140;
+    n.x = from.x + Math.cos(a) * d;
+    n.y = from.y + Math.sin(a) * d;
+  }
   if (selected && !byId.has(selected)) selected = null;
-  if (changed) alpha = 1;
+  if (changed) alpha = Math.max(alpha, fresh.length === nodes.length ? 1 : 0.5);
   dirty = true;
 }
 
@@ -372,25 +385,25 @@ function step() {
     for (let j = i + 1; j < nodes.length; j++) {
       const b = nodes[j];
       const dx = a.x - b.x, dy = a.y - b.y;
-      const f = (260 * alpha) / (dx * dx + dy * dy + 1);
+      const f = (240 * alpha) / (dx * dx + dy * dy + 1);
       a.vx += dx * f; a.vy += dy * f;
       b.vx -= dx * f; b.vy -= dy * f;
     }
   }
   for (const { a, b } of edges) {
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
-    const f = ((d - (120 + a.r + b.r)) / d) * 0.08 * alpha;
+    const f = ((d - (115 + a.r + b.r)) / d) * 0.06 * alpha;
     a.vx += dx * f; a.vy += dy * f;
     b.vx -= dx * f; b.vy -= dy * f;
   }
-  const cap = (v) => Math.max(-30, Math.min(30, v));
+  const cap = (v) => Math.max(-16, Math.min(16, v));
   for (const n of nodes) {
     if (n === dragging) { n.vx = n.vy = 0; continue; }
-    n.vx = cap((n.vx - n.x * 0.02 * alpha) * 0.6);
-    n.vy = cap((n.vy - n.y * 0.02 * alpha) * 0.6);
+    n.vx = cap((n.vx - n.x * 0.018 * alpha) * 0.72);
+    n.vy = cap((n.vy - n.y * 0.018 * alpha) * 0.72);
     n.x += n.vx; n.y += n.vy;
   }
-  alpha *= 0.985;
+  alpha *= 0.988;
 }
 
 function fit(w, h) {
@@ -399,29 +412,12 @@ function fit(w, h) {
     x0 = Math.min(x0, n.x - n.r); x1 = Math.max(x1, n.x + n.r);
     y0 = Math.min(y0, n.y - n.r); y1 = Math.max(y1, n.y + n.r);
   }
-  const k = Math.max(0.03, Math.min(1.5, w / (x1 - x0 + 240), h / (y1 - y0 + 200)));
-  view = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
+  const k = Math.max(0.03, Math.min(1.5, w / (x1 - x0 + 240), h / (y1 - y0 + 190)));
+  goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
 }
 
-// A ring of dots that thins out with distance, turning slowly.
-function halo(x, y, r, strength) {
-  ctx.fillStyle = '#fbeee2';
-  for (let i = 0; i < 7; i++) {
-    const ring = r + 8 + i * (6 + r * 0.14);
-    const count = Math.max(12, Math.floor((6.283 * ring) / 8));
-    const dot = Math.max(0.5, 2.1 - i * 0.24);
-    const turn = now * 0.00004 * (i % 2 ? 1 : -1) + i * 0.4;
-    ctx.globalAlpha = strength * (0.62 - i * 0.08);
-    ctx.beginPath();
-    for (let j = 0; j < count; j++) {
-      const a = turn + (j / count) * 6.283;
-      const dx = x + Math.cos(a) * ring, dy = y + Math.sin(a) * ring;
-      ctx.moveTo(dx + dot, dy);
-      ctx.arc(dx, dy, dot, 0, 6.283);
-    }
-    ctx.fill();
-  }
-}
+const BLUE = '130, 170, 255', GREEN = '195, 232, 141', ORANGE = '255, 150, 108', INK = '207, 210, 220';
+const toward = (from, to, rate) => from + (to - from) * rate;
 
 function draw() {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -438,115 +434,110 @@ function draw() {
   const beside = panel.left > w * 0.3;
   const left = side.width ? side.right : 0, right = beside ? panel.left : w, bottom = beside ? h : panel.top;
   cx = (left + right) / 2;
-  cy = (56 + bottom) / 2;
+  cy = (52 + bottom) / 2;
   if (!nodes.length) return;
-  if (auto) fit(right - left, bottom - 56);
+  if (auto) fit(right - left, bottom - 52);
+  // The view glides to where it should be, so fitting and zooming never jump.
+  if (snap) { view = { ...goal }; snap = false; }
+  view.x = toward(view.x, goal.x, 0.16);
+  view.y = toward(view.y, goal.y, 0.16);
+  view.k = toward(view.k, goal.k, 0.16);
   ctx.translate(cx + view.x, cy + view.y);
   ctx.scale(view.k, view.k);
+  const k = view.k, thin = 1 / Math.max(1, Math.sqrt(k));
 
-  // Each node sits at its own depth. Near ones are bigger and shift more
-  // when the pointer moves, which is all the eye needs to read it as space.
-  for (const n of nodes) {
-    n.px = n.x + par.x * (n.z - 1) * 150;
-    n.py = n.y + par.y * (n.z - 1) * 150;
-    n.pr = n.r * (0.62 + 0.38 * n.z);
-  }
-  const rich = nodes.length <= 400;
+  const smooth = nodes.length <= 600;
   const near = new Set([selected]);
   for (const e of edges) {
     if (e.a.id === selected) near.add(e.b.id);
     if (e.b.id === selected) near.add(e.a.id);
   }
+  for (const n of nodes) {
+    const lit = !selected || near.has(n.id) ? 1 : 0.14;
+    const lift = n === hover || n.id === selected ? 1 : 0;
+    n.lit = smooth ? toward(n.lit, lit, 0.14) : lit;
+    n.lift = smooth ? toward(n.lift, lift, 0.2) : lift;
+    n.grow = smooth ? toward(n.grow, 1, 0.09) : 1;
+    n.px = n.x;
+    n.py = n.y;
+    n.pr = n.r * (1 + 0.08 * n.lift) * n.grow;
+  }
 
   ctx.lineCap = 'round';
   edges.forEach((e, i) => {
-    const hot = selected && (e.a.id === selected || e.b.id === selected);
+    const hot = selected && (e.a.id === selected || e.b.id === selected) ? 1 : 0;
+    e.hot = smooth ? toward(e.hot, hot, 0.14) : hot;
     const ax = e.a.px, ay = e.a.py, bx = e.b.px, by = e.b.py;
-    // A slight bow, always to the same side, so two lines never hide each other.
-    const flip = e.a.id < e.b.id ? 1 : -1;
-    const mx = (ax + bx) / 2 - (by - ay) * 0.1 * flip, my = (ay + by) / 2 + (bx - ax) * 0.1 * flip;
-    ctx.strokeStyle = hot ? '#ffd9bd' : '#f6e8dc';
-    ctx.globalAlpha = hot ? 0.85 : selected ? 0.07 : Math.min(0.42, 0.14 + Math.log2(1 + e.n) * 0.045);
-    ctx.lineWidth = (0.7 + Math.log2(1 + e.n) * 0.55) / Math.max(1, Math.sqrt(view.k));
+    const seen = Math.min(e.a.lit, e.b.lit) * Math.min(e.a.grow, e.b.grow);
+    const base = Math.min(0.36, 0.13 + Math.log2(1 + e.n) * 0.035);
+    ctx.strokeStyle = `rgba(${INK}, ${(base + e.hot * 0.45) * seen})`;
+    ctx.lineWidth = (0.8 + Math.log2(1 + e.n) * 0.35) * thin;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
-    ctx.quadraticCurveTo(mx, my, bx, by);
+    ctx.lineTo(bx, by);
     ctx.stroke();
-    if (rich && (hot || !selected)) {
-      // A spark runs along the line, in the direction the messages went.
-      const t = (now * 0.00011 * (1 + (i % 5) * 0.2) + i * 0.37) % 1, u = 1 - t;
-      const sx = u * u * ax + 2 * u * t * mx + t * t * bx, sy = u * u * ay + 2 * u * t * my + t * t * by;
-      ctx.globalAlpha = Math.sin(t * 3.1416) * 0.9;
-      ctx.fillStyle = '#fff4ea';
+    if (smooth && e.hot > 0.5) {
+      // On the selected agent's lines, a dot runs the way the messages went.
+      const t = (now * 0.00022 + i * 0.37) % 1;
+      ctx.fillStyle = `rgba(241, 242, 246, ${Math.sin(t * 3.1416)})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, 1.7 / Math.sqrt(view.k), 0, 6.283);
+      ctx.arc(ax + (bx - ax) * t, ay + (by - ay) * t, 1.8 * thin, 0, 6.283);
       ctx.fill();
     }
   });
 
-  const people = nodes.filter((n) => n.kind === 'human');
   const named = [];
   for (const n of nodes) {
-    const lit = !selected || near.has(n.id);
     const human = n.kind === 'human';
-    const x = n.px, y = n.py, r = n.pr;
-    const special = n === hover || n.id === selected;
-    if (lit && (special || (human && people.length <= 8))) halo(x, y, r, special ? 1 : 0.8);
-    ctx.globalAlpha = lit ? 0.62 + 0.38 * ((n.z - 0.72) / 0.56) : 0.16;
-    if (rich) {
-      // Lit from the upper left, like a small ball.
-      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r);
-      g.addColorStop(0, human ? '#ffffff' : '#ffe9d6');
-      g.addColorStop(human ? 0.6 : 0.5, human ? '#f5e4d5' : '#dd9a72');
-      g.addColorStop(1, human ? '#b9907a' : '#6a3322');
-      ctx.fillStyle = g;
-      if (nodes.length <= 150 && r * view.k > 5) {
-        ctx.shadowColor = 'rgba(255, 200, 165, 0.55)';
-        ctx.shadowBlur = r * view.k * dpr * 0.9;
-      }
-    } else {
-      ctx.fillStyle = human ? '#f6e8dc' : '#dd9a72';
-    }
+    const x = n.px, y = n.py, r = n.pr, tone = human ? GREEN : BLUE;
+    ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
+    ctx.fillStyle = `rgb(${tone})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, 6.283);
     ctx.fill();
-    ctx.shadowBlur = 0;
-    if (lit && waitingBy.has(n.id)) {
-      // Waiting on a person: a ring that breathes.
-      ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now / 420);
-      ctx.strokeStyle = '#fff4ea';
-      ctx.lineWidth = 1.6 / Math.sqrt(view.k);
+    if (n.lift > 0.02) {
+      ctx.strokeStyle = `rgba(241, 242, 246, ${0.9 * n.lift})`;
+      ctx.lineWidth = 1.5 * thin;
       ctx.beginPath();
-      ctx.arc(x, y, r + 4 + 1.5 * Math.sin(now / 420), 0, 6.283);
+      ctx.arc(x, y, r + 3.5 * thin, 0, 6.283);
       ctx.stroke();
     }
-    const wanted = special || r * view.k > 10 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
-    if (wanted && lit) named.push(n);
+    if (waitingBy.has(n.id)) {
+      // Waiting on a person: an orange ring.
+      ctx.strokeStyle = `rgb(${ORANGE})`;
+      ctx.lineWidth = 1.6 * thin;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 3.5 * thin, 0, 6.283);
+      ctx.stroke();
+    }
+    const wanted = n.lift > 0.5 || r * k > 9 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
+    if (wanted && n.lit > 0.5) named.push(n);
   }
 
   // Names go on last, with a dark edge, so nothing covers them.
   ctx.globalAlpha = 1;
-  ctx.font = `500 ${11.5 / view.k}px ${getComputedStyle(document.body).fontFamily}`;
+  ctx.font = `500 ${11 / k}px ${getComputedStyle(document.body).fontFamily}`;
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 3.5 / view.k;
-  ctx.strokeStyle = 'rgba(26, 11, 7, 0.8)';
+  ctx.lineWidth = 3.5 / k;
+  ctx.strokeStyle = 'rgba(11, 12, 15, 0.9)';
   for (const n of named) {
-    const strong = n === hover || n.id === selected;
+    const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
-    const y = n.py + n.pr + 15 / view.k;
+    const y = n.py + n.pr + 15 / k;
+    ctx.globalAlpha = Math.min(1, n.grow * n.lit);
     ctx.strokeText(text, n.px, y);
-    ctx.fillStyle = strong ? '#ffffff' : 'rgba(246, 232, 220, 0.86)';
+    ctx.fillStyle = strong ? '#f1f2f6' : `rgba(${INK}, 0.78)`;
     ctx.fillText(text, n.px, y);
   }
+  ctx.globalAlpha = 1;
 }
 
 function frame(t) {
   now = t;
-  if (alpha > 0.01) { step(); dirty = true; }
-  par.x += (parTo.x - par.x) * 0.06;
-  par.y += (parTo.y - par.y) * 0.06;
-  // Small maps keep moving: sparks, halos, the pointer shifting the depth.
-  if (nodes.length && nodes.length <= 400 && !document.hidden) dirty = true;
+  if (alpha > 0.008) { step(); dirty = true; }
+  // Maps of ordinary size redraw every frame, so focus changes ease in.
+  if (nodes.length && nodes.length <= 600 && !document.hidden) dirty = true;
+  if (Math.abs(view.k - goal.k) > 0.0005 || Math.abs(view.x - goal.x) > 0.3 || Math.abs(view.y - goal.y) > 0.3) dirty = true;
   if (dirty) { dirty = false; draw(); }
   requestAnimationFrame(frame);
 }
@@ -557,7 +548,7 @@ function hit(ev) {
   const y = (ev.clientY - box.top - cy - view.y) / view.k;
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = nodes[i];
-    if (Math.hypot(n.px - x, n.py - y) <= n.pr + 4 / view.k) return { node: n, x, y };
+    if (Math.hypot(n.px - x, n.py - y) <= n.pr + 5 / view.k) return { node: n, x, y };
   }
   return { node: null, x, y };
 }
@@ -567,22 +558,23 @@ canvas.addEventListener('pointerdown', (ev) => {
   down = { x: ev.clientX, y: ev.clientY };
   moved = false;
   dragging = hit(ev).node;
-  if (!dragging) panning = { x: ev.clientX - view.x, y: ev.clientY - view.y };
+  if (!dragging) panning = { x: ev.clientX - goal.x, y: ev.clientY - goal.y };
 });
 canvas.addEventListener('pointermove', (ev) => {
   const at = hit(ev);
   if (down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 4) moved = true;
   if (moved && dragging) {
-    dragging.x = at.x - par.x * (dragging.z - 1) * 150;
-    dragging.y = at.y - par.y * (dragging.z - 1) * 150;
-    alpha = Math.max(alpha, 0.3);
+    dragging.x = at.x;
+    dragging.y = at.y;
+    alpha = Math.max(alpha, 0.25);
     auto = false;
   } else if (moved && panning) {
-    view.x = ev.clientX - panning.x; view.y = ev.clientY - panning.y;
+    goal.x = view.x = ev.clientX - panning.x;
+    goal.y = view.y = ev.clientY - panning.y;
     auto = false;
   } else if (!down && hover !== at.node) {
     hover = at.node;
-    canvas.style.cursor = hover ? 'pointer' : 'grab';
+    canvas.style.cursor = hover ? 'pointer' : 'default';
   }
   dirty = true;
 });
@@ -595,16 +587,12 @@ canvas.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const box = canvas.getBoundingClientRect();
   const px = ev.clientX - box.left - cx, py = ev.clientY - box.top - cy;
-  const k = Math.min(8, Math.max(0.03, view.k * Math.exp(-ev.deltaY * 0.0015)));
-  view = { k, x: px - (px - view.x) * (k / view.k), y: py - (py - view.y) * (k / view.k) };
+  const k = Math.min(8, Math.max(0.03, goal.k * Math.exp(-ev.deltaY * 0.0018)));
+  goal = { k, x: px - (px - goal.x) * (k / goal.k), y: py - (py - goal.y) * (k / goal.k) };
   auto = false;
   dirty = true;
 }, { passive: false });
 canvas.addEventListener('dblclick', () => { auto = true; dirty = true; });
-window.addEventListener('pointermove', (ev) => {
-  if (dragging) return;
-  parTo = { x: ev.clientX / window.innerWidth - 0.5, y: ev.clientY / window.innerHeight - 0.5 };
-});
 new ResizeObserver(() => { dirty = true; }).observe(canvas);
 
 function select(id) {
@@ -620,7 +608,7 @@ function setReply(id) {
   const where = id ? `Replying to #${id}` : selected ? `To ${cut(nameOf(selected), 40)}` : `To everyone on ${board || 'main'}`;
   const hint = [el('b', '', where)];
   if (id) {
-    const cancel = el('button', '', 'cancel');
+    const cancel = el('button', '', 'Cancel');
     cancel.type = 'button';
     cancel.onclick = () => setReply(null);
     hint.push(cancel);
@@ -628,50 +616,107 @@ function setReply(id) {
   $('hint').replaceChildren(...hint);
 }
 
-// A small, safe subset of Markdown: headings, lists, code, bold. Built
-// from DOM nodes, never from HTML strings.
+// A small, safe subset of Markdown: headings, lists, tables, quotes, code,
+// bold and links. Built from DOM nodes, never from HTML strings.
 function inline(parent, text) {
-  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/)) {
     if (!part) continue;
-    if (part.length > 2 && part[0] === '`' && part.endsWith('`')) parent.append(el('code', '', part.slice(1, -1)));
-    else if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) parent.append(el('strong', '', part.slice(2, -2)));
-    else parent.append(part);
+    const link = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+    if (part.length > 2 && part[0] === '`' && part.endsWith('`')) {
+      parent.append(el('code', '', part.slice(1, -1)));
+    } else if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) {
+      parent.append(el('strong', '', part.slice(2, -2)));
+    } else if (link && /^https?:\/\//i.test(link[2])) {
+      // Only web links become links. Anything else stays as its text.
+      const a = el('a', '', link[1]);
+      a.href = link[2];
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.title = link[2];
+      parent.append(a);
+    } else {
+      parent.append(link ? link[1] : part);
+    }
+  }
+}
+
+function table(rows) {
+  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const rule = (row) => cells(row).every((c) => /^:?-+:?$/.test(c));
+  const headed = rows.length > 1 && rule(rows[1]);
+  const grid = el('table');
+  rows.forEach((row, r) => {
+    if (rule(row)) return;
+    const tr = el('tr');
+    for (const c of cells(row)) {
+      const cell = el(headed && r === 0 ? 'th' : 'td');
+      inline(cell, c);
+      tr.append(cell);
+    }
+    grid.append(tr);
+  });
+  const wrap = el('div', 'tablewrap');
+  wrap.append(grid);
+  return wrap;
+}
+
+function blocks(out, lines) {
+  let list = null, para = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
+    if (!line.trim()) { list = para = null; continue; }
+    if (/^\s*>/.test(line)) {
+      const inner = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) inner.push(lines[i++].replace(/^\s*>\s?/, ''));
+      i--;
+      const quote = el('blockquote');
+      blocks(quote, inner);
+      out.append(quote);
+      list = para = null;
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+      i--;
+      out.append(table(rows));
+      list = para = null;
+      continue;
+    }
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) { out.append(el('hr')); list = para = null; continue; }
+    const head = line.match(/^#{1,6}\s+(.*)/);
+    const item = line.match(/^\s*([-*]|\d+[.)])\s+(.*)/);
+    if (head) {
+      const h = el('h4');
+      inline(h, head[1]);
+      out.append(h);
+      list = para = null;
+    } else if (item) {
+      const tag = /\d/.test(item[1]) ? 'OL' : 'UL';
+      if (!list || list.tagName !== tag) { list = el(tag); out.append(list); para = null; }
+      const li = el('li');
+      inline(li, item[2]);
+      list.append(li);
+    } else {
+      if (para) para.append('\n');
+      else { para = el('p'); out.append(para); list = null; }
+      inline(para, line);
+    }
   }
 }
 
 function render(body) {
   const out = el('div', 'text');
   body.split(/```[^\n]*\n?/).forEach((chunk, i) => {
-    if (i % 2) { out.append(el('pre', '', chunk.replace(/\n$/, ''))); return; }
-    let list = null, para = null;
-    for (const raw of chunk.split('\n')) {
-      const line = raw.trimEnd();
-      if (!line.trim()) { list = para = null; continue; }
-      const head = line.match(/^#{1,6}\s+(.*)/);
-      const item = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)/);
-      if (head) {
-        const h = el('h4');
-        inline(h, head[1]);
-        out.append(h);
-        list = para = null;
-      } else if (item) {
-        if (!list) { list = el('ul'); out.append(list); para = null; }
-        const li = el('li');
-        inline(li, item[1]);
-        list.append(li);
-      } else {
-        if (para) para.append('\n');
-        else { para = el('p'); out.append(para); list = null; }
-        inline(para, line);
-      }
-    }
+    if (i % 2) out.append(el('pre', '', chunk.replace(/\n$/, '')));
+    else blocks(out, chunk.split('\n'));
   });
   return out;
 }
 
 function ago(ts) {
   const s = (Date.now() - ts) / 1000;
-  if (s < 60) return 'now';
+  if (s < 60) return 'Now';
   if (s < 3600) return Math.floor(s / 60) + 'm ago';
   if (s < 86400) return Math.floor(s / 3600) + 'h ago';
   if (s < 604800) return Math.floor(s / 86400) + 'd ago';
@@ -696,7 +741,7 @@ function card(m) {
 
   const foot = el('footer');
   foot.append(el('span', '', `#${m.id}`));
-  if (m.reply_to) foot.append(el('span', '', `re #${m.reply_to}`));
+  if (m.reply_to) foot.append(el('span', '', `Re #${m.reply_to}`));
   if (!board) foot.append(el('span', '', m.board));
   const reply = el('button', 'reply', 'Reply');
   reply.type = 'button';
@@ -710,11 +755,11 @@ function card(m) {
 
 function showMessages(list) {
   const inbox = !selected && mode === 'waiting';
-  const count = list.length === 200 ? 'latest 200' : String(list.length);
-  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for you' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
+  const count = `${list.length === 200 ? 'Latest 200' : list.length} ${plural(list.length, 'message')}`;
+  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
-    ? `${nameOf(selected) !== selected ? selected + ' \u00b7 ' : ''}${count} ${plural(list.length, 'message')}`
-    : inbox ? 'The last thing each agent told a person, with no answer yet' : `${count} ${plural(list.length, 'message')}`;
+    ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count
+    : inbox ? 'The last thing each agent told a person, with no answer yet' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
     const button = el('button', mode === id ? 'on' : '', text);
@@ -723,7 +768,7 @@ function showMessages(list) {
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting for you ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'Everything'));
+  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'));
 
   const key = [board, selected, mode, list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
   if (key === shown) return;
@@ -741,11 +786,11 @@ function showMessages(list) {
   box.replaceChildren(...(inbox ? [...list].reverse() : list).map(card));
   // Long messages start folded, so one report does not bury the rest.
   for (const text of box.querySelectorAll('.text')) {
-    if (text.scrollHeight < 240) continue;
+    if (text.scrollHeight < 250) continue;
     text.classList.add('clip');
-    const more = el('button', '', 'Show all');
+    const more = el('button', '', 'Show All');
     more.type = 'button';
-    more.onclick = () => { more.textContent = text.classList.toggle('clip') ? 'Show all' : 'Show less'; };
+    more.onclick = () => { more.textContent = text.classList.toggle('clip') ? 'Show All' : 'Show Less'; };
     text.nextElementSibling.prepend(more);
   }
   if (inbox) box.scrollTop = 0;
