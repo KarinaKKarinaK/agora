@@ -710,10 +710,11 @@ fn via_json(folder: &Path, file: &str, exe: &Path, args: &[String]) -> Result<Op
 /// Make Claude Code run `agora brief` when a session starts. What it prints
 /// becomes part of what the new session knows.
 /// The Claude Code events agora listens to, and the command each one runs.
-const HOOKS: [(&str, &str); 5] = [
+const HOOKS: [(&str, &str); 6] = [
     ("SessionStart", "brief"),
     ("Notification", "hook"),
     ("Stop", "hook"),
+    ("PreToolUse", "hook"),
     ("PostToolUse", "hook"),
     ("UserPromptSubmit", "hook"),
 ];
@@ -792,7 +793,11 @@ fn hook(store: &Store) -> Result<()> {
     let Some(session) = note["session_id"].as_str() else {
         return Ok(());
     };
-    let author = format!("claude-{}", session.chars().take(8).collect::<String>());
+    // A subagent gets the same name the importer gives it.
+    let author = match note["agent_id"].as_str() {
+        Some(agent) => format!("subagent-{}", agent.chars().take(8).collect::<String>()),
+        None => format!("claude-{}", session.chars().take(8).collect::<String>()),
+    };
     let event = note["hook_event_name"].as_str().unwrap_or("Notification");
 
     if event == "Notification" {
@@ -831,7 +836,7 @@ fn hook(store: &Store) -> Result<()> {
     for m in &replies {
         said.push_str(&format!("- {}: {}\n", m.author, m.body));
     }
-    if event == "PostToolUse" {
+    if matches!(event, "PreToolUse" | "PostToolUse") {
         said.push_str(&shared_file(store, &note, &author)?);
     }
     if said.is_empty() {
@@ -843,10 +848,11 @@ fn hook(store: &Store) -> Result<()> {
             "{}",
             serde_json::json!({ "decision": "block", "reason": said })
         ),
-        "PostToolUse" => println!(
+        // No permission decision, so the usual permission flow is untouched.
+        "PreToolUse" | "PostToolUse" => println!(
             "{}",
             serde_json::json!({ "hookSpecificOutput": {
-                "hookEventName": "PostToolUse", "additionalContext": said } })
+                "hookEventName": event, "additionalContext": said } })
         ),
         // On a new prompt, plain text is added to what the session knows.
         _ => print!("{said}"),
@@ -854,8 +860,11 @@ fn hook(store: &Store) -> Result<()> {
     Ok(())
 }
 
-/// After an edit: note the file, and if another session changed it in the
-/// past half hour, tell this agent and put it in the person's inbox.
+/// Around an edit: note the file, and if another session changed it in the
+/// past half hour and since this one last touched it, tell this agent and
+/// put it in the person's inbox. It runs before the edit, so the warning
+/// comes in time, and again after it, which finds nothing new unless someone
+/// got in between. An edit that is then refused still counts as a touch.
 fn shared_file(store: &Store, note: &serde_json::Value, author: &str) -> Result<String> {
     let tool = note["tool_name"].as_str().unwrap_or("");
     if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
@@ -869,7 +878,11 @@ fn shared_file(store: &Store, note: &serde_json::Value, author: &str) -> Result<
         return Ok(String::new());
     };
     let now = now_ms();
-    let others = store.touch(file, author, now, now - 30 * 60_000)?;
+    let mut others = store.touch(file, author, now, now - 30 * 60_000)?;
+    // A subagent is not warned about the session that started it.
+    let session = note["session_id"].as_str().unwrap_or("");
+    let parent = format!("claude-{}", session.chars().take(8).collect::<String>());
+    others.retain(|other| *other != parent);
     if others.is_empty() {
         return Ok(String::new());
     }
@@ -884,15 +897,16 @@ fn shared_file(store: &Store, note: &serde_json::Value, author: &str) -> Result<
         kind: "agent".into(),
         to: Some("human".into()),
         body: format!(
-            "Needs you: I changed `{}`, which {} also changed in the past half hour.",
+            "Needs you: I am changing `{}`, which {} also changed in the past half hour.",
             short.display(),
             names.join(" and ")
         ),
         ..Default::default()
     })?;
     Ok(format!(
-        "agora: another session ({}) also changed {} in the past 30 minutes. Read the file \
-         again before you change it further, and tell the user if your changes could clash.\n",
+        "agora: another session ({}) changed {} in the past 30 minutes, after you last \
+         touched it. Read the file again before you change it, and tell the user if your \
+         changes could clash.\n",
         names.join(", "),
         file
     ))
@@ -1349,7 +1363,19 @@ fn home() -> PathBuf {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
+unsafe extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+}
+
 fn main() {
+    // Let `agora read | head` end quietly instead of failing on a closed pipe.
+    // The servers keep the default, so a client that hangs up cannot end them.
+    #[cfg(unix)]
+    if !matches!(std::env::args().nth(1).as_deref(), Some("serve" | "mcp")) {
+        // SIGPIPE is 13 and the default handler is 0 on Linux and macOS.
+        unsafe { signal(13, 0) };
+    }
     if let Err(e) = run() {
         eprintln!("agora: {e}");
         std::process::exit(1);

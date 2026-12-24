@@ -502,11 +502,16 @@ impl Store {
     }
 
     /// Note that `author` changed `file` at `now`, and return who else
-    /// changed it since `since`.
+    /// changed it since `since` and after `author` last did. So a clash is
+    /// reported once, not on every later edit.
     pub fn touch(&self, file: &str, author: &str, now: i64, since: i64) -> Result<Vec<String>> {
         let others = self
             .conn
-            .prepare("SELECT author FROM touches WHERE file = ?1 AND author != ?2 AND ts >= ?3 ORDER BY author")?
+            .prepare(
+                "SELECT author FROM touches WHERE file = ?1 AND author != ?2 AND ts >= ?3
+                   AND ts > COALESCE((SELECT ts FROM touches WHERE file = ?1 AND author = ?2), 0)
+                 ORDER BY author",
+            )?
             .query_map((file, author, since), |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         self.conn.execute(
@@ -836,6 +841,9 @@ mod tests {
         assert!(s.touch("src/a.rs", "scout", 1000, 0).unwrap().is_empty());
         assert!(s.touch("src/a.rs", "scout", 1500, 0).unwrap().is_empty());
         assert_eq!(s.touch("src/a.rs", "probe", 2000, 0).unwrap(), ["scout"]);
+        // Told once: scout has not changed it since.
+        assert!(s.touch("src/a.rs", "probe", 2500, 0).unwrap().is_empty());
+        assert_eq!(s.touch("src/a.rs", "scout", 3000, 0).unwrap(), ["probe"]);
         // Too long ago to matter.
         assert!(s.touch("src/a.rs", "late", 9000, 5000).unwrap().is_empty());
         s.touch("src/b.rs", "probe", 2000, 0).unwrap();
