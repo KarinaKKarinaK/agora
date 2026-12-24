@@ -17,8 +17,9 @@ pub struct Imported {
     pub rejected: usize,
 }
 
-// Kept simple: text a person never typed but that Claude Code stores as a user
-// turn. A prefix list, tuned by looking at real sessions. Extend as needed.
+// Kept simple: text a person never typed but that Claude Code stores as a
+// user turn. A prefix list, tuned by looking at real sessions. Extend as
+// needed.
 const HARNESS_TEXT: [&str; 7] = [
     "<system-reminder>",
     "<command-",
@@ -29,30 +30,46 @@ const HARNESS_TEXT: [&str; 7] = [
     "Caveat: The messages below",
 ];
 
+const HUMAN: &str = "human";
+
 /// Import Claude Code session files (`~/.claude/projects`), one file or a
 /// whole folder. Only the text people and agents wrote is kept: no tool
 /// calls, tool results or thinking. Safe to run again; known records are
 /// skipped.
 ///
-/// Each session becomes an agent. The person talks to it, and it talks to
-/// the subagents it started.
+/// Each session becomes an agent, shown under the title of the session. The
+/// person talks to it, and it talks to the subagents it started, which are
+/// shown under the task they were given.
 pub fn claude_code(store: &Store, path: &Path) -> Result<Imported> {
     if !path.exists() {
         return Err(format!("{} does not exist", path.display()).into());
     }
     let mut files = Vec::new();
-    find_jsonl(path, &mut files)?;
+    find_files(path, &mut files)?;
     files.sort();
 
     let mut done = Imported::default();
     store.transaction(|| {
         for file in &files {
+            if is_subagent_meta(file) {
+                label_subagent(store, file)?;
+                continue;
+            }
             done.files += 1;
             for line in BufReader::new(fs::File::open(file)?).lines() {
                 let Ok(line) = line else { break };
                 let Ok(record) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
+                if record["type"] == "ai-title" {
+                    // A session is retitled as it goes. The last one wins.
+                    if let (Some(session), Some(title)) =
+                        (record["sessionId"].as_str(), record["aiTitle"].as_str())
+                    {
+                        store.set_label(&session_agent(session), title)?;
+                    }
+                    continue;
+                }
                 let Some(message) = to_message(store, &record)? else {
                     continue;
                 };
@@ -63,20 +80,50 @@ pub fn claude_code(store: &Store, path: &Path) -> Result<Imported> {
                 }
             }
         }
-        Ok(())
+        store.set_label(HUMAN, "you")
     })?;
     Ok(done)
 }
 
-fn find_jsonl(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+fn session_agent(session: &str) -> String {
+    format!("claude-{}", short(session))
+}
+
+fn subagent(id: &str) -> String {
+    format!("subagent-{}", short(id))
+}
+
+fn is_subagent_meta(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".meta.json")
+}
+
+fn find_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     if path.is_dir() {
         for entry in fs::read_dir(path)? {
-            find_jsonl(&entry?.path(), out)?;
+            find_files(&entry?.path(), out)?;
         }
-    } else if path.extension().is_some_and(|e| e == "jsonl") {
+    } else if path.extension().is_some_and(|e| e == "jsonl") || is_subagent_meta(path) {
         out.push(path.to_path_buf());
     }
     Ok(())
+}
+
+/// `agent-<id>.meta.json` sits next to a subagent's session file and says
+/// what the subagent was asked to do.
+fn label_subagent(store: &Store, path: &Path) -> Result<()> {
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    let Some(id) = file
+        .strip_prefix("agent-")
+        .and_then(|f| f.strip_suffix(".meta.json"))
+    else {
+        return Ok(());
+    };
+    let Ok(meta) = serde_json::from_str::<Value>(&fs::read_to_string(path)?) else {
+        return Ok(());
+    };
+    let task = meta["description"].as_str().unwrap_or("").trim();
+    let kind = meta["agentType"].as_str().unwrap_or("").trim();
+    store.set_label(&subagent(id), if task.is_empty() { kind } else { task })
 }
 
 fn to_message(store: &Store, r: &Value) -> Result<Option<NewMessage>> {
@@ -95,10 +142,9 @@ fn to_message(store: &Store, r: &Value) -> Result<Option<NewMessage>> {
 
     // In a subagent's file the "user" turns were written by the agent that
     // started it, not by a person.
-    let session_agent = format!("claude-{}", short(session));
     let (agent, other, other_kind) = match r["agentId"].as_str() {
-        Some(id) => (format!("subagent-{}", short(id)), session_agent, "agent"),
-        None => (session_agent, "human".to_string(), "human"),
+        Some(id) => (subagent(id), session_agent(session), "agent"),
+        None => (session_agent(session), HUMAN.to_string(), "human"),
     };
     let (author, kind, to) = if role == "assistant" {
         (agent, "agent", other)
@@ -179,6 +225,7 @@ mod tests {
         write(
             &dir.join("demo").join(format!("{SESSION}.jsonl")),
             &[
+                json!({ "type": "ai-title", "aiTitle": "First guess", "sessionId": SESSION }),
                 record("u1", "user", json!("Why is the build red?")),
                 record(
                     "u2",
@@ -200,7 +247,7 @@ mod tests {
                     "user",
                     json!("<system-reminder>noise</system-reminder>"),
                 ),
-                json!({ "type": "ai-title", "title": "ignored" }),
+                json!({ "type": "ai-title", "aiTitle": "Fix the red build", "sessionId": SESSION }),
             ],
         );
         let mut ask = record("s1", "user", json!("Find the failing test."));
@@ -209,13 +256,17 @@ mod tests {
             r["agentId"] = json!("abcdef0123456789");
             r["isSidechain"] = json!(true);
         }
+        let subagents = dir.join("demo").join(SESSION).join("subagents");
         write(
-            &dir.join("demo")
-                .join(SESSION)
-                .join("subagents")
-                .join("agent-abcdef0123456789.jsonl"),
+            &subagents.join("agent-abcdef0123456789.jsonl"),
             &[ask, answer],
         );
+        let about = json!({ "agentType": "general-purpose", "description": "Find failing test" });
+        fs::write(
+            subagents.join("agent-abcdef0123456789.meta.json"),
+            about.to_string(),
+        )
+        .unwrap();
 
         let s = Store::in_memory().unwrap();
         let first = claude_code(&s, &dir).unwrap();
@@ -230,23 +281,28 @@ mod tests {
         assert_eq!(first, expect);
         assert_eq!((again.messages, again.already), (0, 4));
 
-        let edges: Vec<_> = s
-            .graph(Some("claude-code/demo"))
-            .unwrap()
-            .edges
-            .into_iter()
-            .map(|e| (e.from, e.to))
-            .collect();
-        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let graph = s.graph(Some("claude-code/demo")).unwrap();
+        let edges: Vec<_> = graph.edges.iter().map(|e| (&*e.from, &*e.to)).collect();
         assert_eq!(
             edges,
             [
-                pair("claude-11111111", "human"),
-                pair("claude-11111111", "subagent-abcdef01"),
-                pair("human", "claude-11111111"),
-                pair("subagent-abcdef01", "claude-11111111"),
+                ("claude-11111111", "human"),
+                ("claude-11111111", "subagent-abcdef01"),
+                ("human", "claude-11111111"),
+                ("subagent-abcdef01", "claude-11111111"),
             ]
         );
+        let labels: Vec<_> = graph.labels.iter().map(|(k, v)| (&**k, &**v)).collect();
+        assert_eq!(
+            labels,
+            [
+                ("claude-11111111", "Fix the red build"),
+                ("human", "you"),
+                ("subagent-abcdef01", "Find failing test"),
+            ]
+        );
+        assert!(s.graph(Some("elsewhere")).unwrap().labels.is_empty());
+
         let all = s.read(&Query::default()).unwrap();
         assert_eq!(all[0].time, "2026-01-02 03:04:05");
         assert!(all.iter().all(|m| !m.body.contains("noise")));

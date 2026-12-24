@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS messages (
     norm_hash INTEGER NOT NULL,
     source    TEXT UNIQUE
 );
+CREATE TABLE IF NOT EXISTS labels (
+    name  TEXT PRIMARY KEY,
+    label TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS messages_board ON messages(board, id);
 CREATE INDEX IF NOT EXISTS messages_dedupe ON messages(board, norm_hash);
 CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
@@ -109,6 +113,8 @@ pub struct Edge {
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    /// Readable names for the nodes that have one.
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -232,7 +238,13 @@ impl Store {
 
     /// Messages in id order. See [`Query`] for the filters.
     pub fn read(&self, q: &Query) -> Result<Vec<Message>> {
-        let order = if q.after.is_some() { "ASC" } else { "DESC" };
+        // New messages are paged by id. The latest view goes by time, because
+        // imported sessions arrive long after they happened.
+        let (pick, show) = if q.after.is_some() {
+            ("id", "id")
+        } else {
+            ("ts DESC, id DESC", "ts, id")
+        };
         let sql = format!(
             "WITH RECURSIVE
                up(id, parent) AS (
@@ -249,8 +261,8 @@ impl Store {
                  AND (?2 IS NULL OR author = ?2 OR recipient = ?2)
                  AND id > ?3
                  AND (?4 IS NULL OR id IN (SELECT id FROM thread))
-               ORDER BY id {order} LIMIT ?5)
-             ORDER BY 1"
+               ORDER BY {pick} LIMIT ?5)
+             ORDER BY {show}"
         );
         let limit = q.limit.unwrap_or(50).clamp(1, 1000);
         let mut stmt = self.conn.prepare(&sql)?;
@@ -308,13 +320,26 @@ impl Store {
                 });
             }
         }
-        Ok(Graph { nodes, edges })
+        let mut stmt = self.conn.prepare(
+            "SELECT name, label FROM labels
+             WHERE ?1 IS NULL
+                OR name IN (SELECT author FROM messages WHERE board = ?1)
+                OR name IN (SELECT recipient FROM messages WHERE board = ?1)",
+        )?;
+        let labels = stmt
+            .query_map([board], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Graph {
+            nodes,
+            edges,
+            labels,
+        })
     }
 
     pub fn boards(&self) -> Result<Vec<Board>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT board, COUNT(*) FROM messages GROUP BY board ORDER BY board")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT board, COUNT(*) FROM messages GROUP BY board ORDER BY MAX(ts) DESC, board",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok(Board {
                 name: r.get(0)?,
@@ -322,6 +347,20 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Give an author a readable name to show in place of its id, such as
+    /// the title of the session it ran.
+    pub fn set_label(&self, name: &str, label: &str) -> Result<()> {
+        let label: String = label.trim().chars().take(120).collect();
+        if !label.is_empty() {
+            self.conn.execute(
+                "INSERT INTO labels (name, label) VALUES (?1, ?2)
+                 ON CONFLICT(name) DO UPDATE SET label = excluded.label",
+                params![name, label],
+            )?;
+        }
+        Ok(())
     }
 
     /// Run many writes as one transaction. Much faster for bulk imports.
