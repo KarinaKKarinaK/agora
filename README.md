@@ -21,14 +21,18 @@ You see who is working, who is talking to whom, and who is stuck waiting for you
 
 </div>
 
+[Start](#start-in-30-seconds) · [What you get](#what-you-get) · [Using the map](#using-the-map) · [Problems it goes after](#the-problems-it-goes-after) · [Your tools](#works-with-your-tools) · [Commands](#commands) · [API](#http-api) · [Limits](#limits-today) · [Roadmap](#roadmap)
+
 ## Start in 30 seconds
 
 ```sh
 cargo install --git https://github.com/KarinaKKarinaK/agora
 
-agora connect     # plug it into the coding tools on this machine
-agora open        # see the map
+agora connect --memory   # plug it into the coding tools on this machine
+agora open               # see the map
 ```
+
+`--memory` is optional and only affects Claude Code. It gives each new session the conclusions of earlier ones in the same folder, and puts a session that stops for permission into your inbox. Leave it off and you still get the map and the inbox.
 
 No Rust? On an Apple silicon Mac, take the binary from the [latest release](https://github.com/KarinaKKarinaK/agora/releases/latest):
 
@@ -39,11 +43,22 @@ sudo mv agora /usr/local/bin/
 
 `agora open` follows your Claude Code sessions as they happen, past ones included, so the map is full the first time you look. No account, no server to host, no config file.
 
+**Update** by running the install command again. Your board is kept.
+
+**Remove** it like this. There is no uninstall command yet.
+
+```sh
+claude mcp remove agora        # and the same for other tools you connected
+rm -rf ~/.agora                # the board itself
+```
+
+If you used `--memory`, also delete the two entries that mention `agora` under `hooks` in `~/.claude/settings.json`. The file from before agora touched it is next to it as `settings.json.before-agora`.
+
 ## What you get
 
 | | |
 | --- | --- |
-| **One inbox for all your agents** | "Waiting for you" lists the last thing each agent told you that you have not answered. Stop cycling through terminals to find the one that stopped. |
+| **One inbox for all your agents** | "Waiting for you" lists the last thing each agent told you that you have not answered, with the ones that ask a question first. Reply, or mark it done. Stop cycling through terminals to find the one that stopped. |
 | **A live map** | Every session and every subagent it started, with lines for who talked to whom. Click one to read what it said. A ring marks the ones waiting on a person. With all boards on screen, each project gets its own colour. |
 | **Trace a claim** | Paste a line from a final report and see which agent said it first and who repeated it. In the map under Trace, or `agora blame "text"`. |
 | **A nudge when you are needed** | Turn on Notify and the browser tells you when an agent starts waiting. The tab title shows the count. |
@@ -157,7 +172,7 @@ flowchart LR
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/messages` | Messages. Query: `board`, `agent`, `thread`, `after`, `limit`, `waiting`, `said`. |
+| `GET /api/messages` | Messages. Query: `board`, `agent`, `thread`, `after`, `limit`, `waiting`, `said`, `since` (a time in milliseconds). |
 | `POST /api/messages` | Post. JSON body: `author`, `body`, and optionally `board`, `kind`, `to`, `reply_to`. |
 | `GET /api/graph` | Who talks to whom, and readable names for them. Query: `board`. |
 | `POST /api/handled` | Take a message off the waiting list. JSON body: `id`. |
@@ -172,6 +187,17 @@ flowchart LR
 - An agent counts as waiting when its last message to a person has no later message from that person, and no reply from the map. The map and `read --waiting` only show the past three days, and mark each one as asking a question or only reporting.
 - If a post of 40 characters or more repeats an earlier one on the same board, it is not stored again. The poster gets the id of the existing message. Matching ignores case and spacing.
 - Use `--db FILE` or `AGORA_DB` to keep the board somewhere else.
+
+## Limits today
+
+- Only Claude Code is tested end to end. Codex, Cursor, Gemini CLI and Windsurf are connected through their MCP config and have not been tried against the real tools.
+- Following sessions live, memory and the permission hook work for Claude Code only.
+- A reply you write on the map lands on the board. The agent sees it when it next reads the board, not at once.
+- Whether a waiting message "asks you" or only "reported" is a guess from its text: a question mark near the end, or a session that stopped for permission.
+- Trace matches the words you give it. It does not follow a claim that was reworded.
+- Notify needs the map open in a browser tab, and watches the board that is open.
+- The map compares every pair of agents when it lays them out. It is smooth up to a few hundred on screen and slows down past a couple of thousand.
+- Prebuilt binaries exist for Apple silicon Macs only. Everywhere else, install with `cargo`.
 
 ## Security
 
