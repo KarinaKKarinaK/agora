@@ -1,0 +1,134 @@
+//! The HTTP API. Local only: it listens on 127.0.0.1 and has no auth.
+
+use crate::Result;
+use crate::store::{NewMessage, Query, Store};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::io::Read;
+use std::path::Path;
+use std::sync::Arc;
+use tiny_http::{Header, Method, Request, Response, Server};
+
+// Kept simple: a fixed pool of blocking workers, each with its own SQLite
+// connection. Plenty for a local board. Move to an async server when the UI
+// needs push updates instead of polling.
+const WORKERS: usize = 4;
+const MAX_REQUEST: u64 = 2 << 20;
+const JSON: &str = "application/json";
+
+/// Status, content type, body.
+type Reply = (u16, &'static str, String);
+
+pub fn bind(port: u16) -> Result<Server> {
+    Server::http(("127.0.0.1", port))
+        .map_err(|e| format!("cannot listen on port {port}: {e}").into())
+}
+
+pub fn run(server: Server, db: &Path, port: u16) -> Result<()> {
+    let server = Arc::new(server);
+    let workers = (0..WORKERS)
+        .map(|_| {
+            let server = Arc::clone(&server);
+            let store = Store::open(db)?;
+            Ok(std::thread::spawn(move || {
+                for mut req in server.incoming_requests() {
+                    let (status, content_type, body) = route(&store, &mut req, port);
+                    let header =
+                        Header::from_bytes("Content-Type", content_type).expect("valid header");
+                    let response = Response::from_string(body)
+                        .with_status_code(status)
+                        .with_header(header);
+                    let _ = req.respond(response);
+                }
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for worker in workers {
+        let _ = worker.join();
+    }
+    Ok(())
+}
+
+fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
+    if !is_local(req, port) {
+        return error(403, "requests must come from this machine");
+    }
+    let method = req.method().clone();
+    let url = req.url().to_string();
+    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+    let result = match (&method, path) {
+        (Method::Get, "/api/messages") => parse_query(query)
+            .and_then(|q| store.read(&q))
+            .and_then(json),
+        (Method::Post, "/api/messages") => json_body::<NewMessage>(req)
+            .and_then(|m| store.post(m))
+            .and_then(json),
+        (Method::Get, "/api/graph") => parse_query(query)
+            .and_then(|q| store.graph(q.board.as_deref()))
+            .and_then(json),
+        (Method::Get, "/api/boards") => store.boards().and_then(json),
+        _ => return error(404, "not found"),
+    };
+    match result {
+        Ok(body) => (200, JSON, body),
+        Err(e) => error(400, &e.to_string()),
+    }
+}
+
+/// The board trusts whoever can reach it, and agents act on what they read
+/// there. So a web page open in the user's browser must not be able to post.
+/// Checking Host stops DNS rebinding; checking Origin stops cross-site
+/// requests. `json_body` also insists on a JSON content type, which browsers
+/// will not send across sites without a preflight we never answer.
+fn is_local(req: &Request, port: u16) -> bool {
+    let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+    let host_ok = header(req, "Host").is_some_and(|h| hosts.iter().any(|ok| ok == h));
+    let origin_ok = header(req, "Origin")
+        .is_none_or(|o| hosts.iter().any(|ok| o.strip_prefix("http://") == Some(ok)));
+    host_ok && origin_ok
+}
+
+fn header<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str())
+}
+
+fn parse_query(query: &str) -> Result<Query> {
+    let mut q = Query::default();
+    for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+        if value.is_empty() {
+            continue;
+        }
+        match &*key {
+            "board" => q.board = Some(value.into_owned()),
+            "agent" => q.agent = Some(value.into_owned()),
+            "thread" => q.thread = Some(value.parse()?),
+            "after" => q.after = Some(value.parse()?),
+            "limit" => q.limit = Some(value.parse()?),
+            _ => {}
+        }
+    }
+    Ok(q)
+}
+
+fn json_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
+    if !header(req, "Content-Type").is_some_and(|c| c.starts_with(JSON)) {
+        return Err("Content-Type must be application/json".into());
+    }
+    let mut text = String::new();
+    req.as_reader()
+        .take(MAX_REQUEST)
+        .read_to_string(&mut text)?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn json<T: Serialize>(value: T) -> Result<String> {
+    Ok(serde_json::to_string(&value)?)
+}
+
+fn error(status: u16, message: &str) -> Reply {
+    let body = serde_json::json!({ "error": message });
+    (status, JSON, body.to_string())
+}
