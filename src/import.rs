@@ -3,6 +3,7 @@
 use crate::Result;
 use crate::store::{NewMessage, Store};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -41,12 +42,25 @@ const HUMAN: &str = "human";
 /// person talks to it, and it talks to the subagents it started, which are
 /// shown under the task they were given.
 pub fn claude_code(store: &Store, path: &Path) -> Result<Imported> {
+    sync(store, path, &mut HashMap::new())
+}
+
+/// Like [`claude_code`], for calling again and again while sessions are
+/// running: files that have not grown since the last call are skipped.
+/// `seen` remembers their sizes between calls.
+pub fn sync(store: &Store, path: &Path, seen: &mut HashMap<PathBuf, u64>) -> Result<Imported> {
     if !path.exists() {
         return Err(format!("{} does not exist", path.display()).into());
     }
     let mut files = Vec::new();
     find_files(path, &mut files)?;
     files.sort();
+    files.retain(|file| {
+        let size = fs::metadata(file).map_or(0, |m| m.len());
+        seen.insert(file.clone(), size) != Some(size)
+    });
+    // A session without a title is shown under the first thing it was asked.
+    let mut first_ask: HashMap<String, String> = HashMap::new();
 
     let mut done = Imported::default();
     store.transaction(|| {
@@ -73,12 +87,23 @@ pub fn claude_code(store: &Store, path: &Path) -> Result<Imported> {
                 let Some(message) = to_message(store, &record)? else {
                     continue;
                 };
+                if message.kind == "human"
+                    && let Some(agent) = &message.to
+                {
+                    let ask = message.body.lines().next().unwrap_or("");
+                    first_ask
+                        .entry(agent.clone())
+                        .or_insert_with(|| ask.chars().take(60).collect());
+                }
                 match store.post(message) {
                     Ok(posted) if posted.duplicate => done.already += 1,
                     Ok(_) => done.messages += 1,
                     Err(_) => done.rejected += 1,
                 }
             }
+        }
+        for (agent, ask) in &first_ask {
+            store.suggest_label(agent, ask)?;
         }
         store.set_label(HUMAN, "you")
     })?;

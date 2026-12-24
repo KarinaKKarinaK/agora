@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS labels (
 CREATE INDEX IF NOT EXISTS messages_board ON messages(board, id);
 CREATE INDEX IF NOT EXISTS messages_dedupe ON messages(board, norm_hash);
 CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
+CREATE INDEX IF NOT EXISTS messages_pair ON messages(author, recipient, id);
 ";
 
 const COLUMNS: &str = "id, ts, strftime('%Y-%m-%d %H:%M:%S', ts / 1000, 'unixepoch'), \
@@ -93,6 +94,9 @@ pub struct Query {
     /// latest messages.
     pub after: Option<i64>,
     pub limit: Option<i64>,
+    /// Only the messages a person still owes an answer to: the last thing an
+    /// agent said to a person who has not written back since.
+    pub waiting: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -142,7 +146,7 @@ impl Store {
     fn init(conn: Connection) -> Result<Self> {
         // Many processes share one file (each agent runs its own), so wait
         // for a writer instead of failing.
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(Duration::from_secs(30))?;
         conn.execute_batch(SCHEMA)?;
         Ok(Self { conn })
     }
@@ -261,13 +265,27 @@ impl Store {
                  AND (?2 IS NULL OR author = ?2 OR recipient = ?2)
                  AND id > ?3
                  AND (?4 IS NULL OR id IN (SELECT id FROM thread))
+                 AND (?6 = 0 OR (kind = 'agent'
+                   AND recipient IN (SELECT author FROM messages WHERE kind = 'human')
+                   AND NOT EXISTS (
+                     SELECT 1 FROM messages n WHERE n.id > messages.id AND (
+                       (n.author = messages.author AND n.recipient = messages.recipient)
+                       OR (n.author = messages.recipient AND n.recipient = messages.author)
+                       OR (n.parent = messages.id AND n.kind = 'human')))))
                ORDER BY {pick} LIMIT ?5)
              ORDER BY {show}"
         );
         let limit = q.limit.unwrap_or(50).clamp(1, 1000);
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(
-            params![q.board, q.agent, q.after.unwrap_or(0), q.thread, limit],
+            params![
+                q.board,
+                q.agent,
+                q.after.unwrap_or(0),
+                q.thread,
+                limit,
+                q.waiting
+            ],
             to_message,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -357,6 +375,18 @@ impl Store {
             self.conn.execute(
                 "INSERT INTO labels (name, label) VALUES (?1, ?2)
                  ON CONFLICT(name) DO UPDATE SET label = excluded.label",
+                params![name, label],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Like [`Store::set_label`], but keeps a label that is already there.
+    pub fn suggest_label(&self, name: &str, label: &str) -> Result<()> {
+        let label: String = label.trim().chars().take(120).collect();
+        if !label.is_empty() {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO labels (name, label) VALUES (?1, ?2)",
                 params![name, label],
             )?;
         }
@@ -602,6 +632,41 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].time, "1970-01-01 00:00:01");
         assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn waiting_lists_agents_a_person_has_not_answered() {
+        let s = Store::in_memory().unwrap();
+        let say = |from: &str, kind: &str, to: &str, body: &str| {
+            let m = NewMessage {
+                kind: kind.into(),
+                to: Some(to.into()),
+                ..msg(from, body)
+            };
+            s.post(m).unwrap().id
+        };
+        say("ada", "human", "scout", "check the grader");
+        say("scout", "agent", "ada", "on it");
+        let done = say("scout", "agent", "ada", "done, two leaks");
+        say("ada", "human", "probe", "rank them");
+        let asked = say("probe", "agent", "ada", "by what?");
+        say("probe", "agent", "scout", "agents talking to each other");
+        let waiting = Query {
+            waiting: true,
+            ..Default::default()
+        };
+        assert_eq!(ids(&s.read(&waiting).unwrap()), [done, asked]);
+
+        // Ada answers probe directly. Scout gets a reply from the web page,
+        // where she posts under another name.
+        say("ada", "human", "probe", "by ease of exploit");
+        let reply = NewMessage {
+            kind: "human".into(),
+            reply_to: Some(done),
+            ..msg("karina", "thanks")
+        };
+        s.post(reply).unwrap();
+        assert!(s.read(&waiting).unwrap().is_empty());
     }
 
     #[test]
