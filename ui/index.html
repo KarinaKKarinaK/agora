@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
 <title>agora</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2314151a'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f1f2f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%231f2133'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23c3e88d'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #0b0c0f; --panel: #14151a; --fill: rgba(255, 255, 255, 0.055); --fill2: rgba(255, 255, 255, 0.1);
-  --ink: #cfd2dc; --bright: #f1f2f6; --muted: #8a8d9b; --faint: #575a67;
+  --bg: #171826; --panel: #1f2133; --fill: rgba(200, 211, 245, 0.07); --fill2: rgba(200, 211, 245, 0.12);
+  --ink: #c8d3f5; --bright: #e6ebff; --muted: #8c95c2; --faint: #5d6590;
   --blue: #82aaff; --cyan: #86e1fc; --green: #c3e88d; --orange: #ff966c;
   --l: 262px; --pw: min(430px, 34vw); --r: calc(var(--pw) + 24px);
   --mid: calc(var(--l) + (100vw - var(--l) - var(--r)) / 2);
@@ -28,10 +28,18 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
-:focus-visible { outline: 3px solid rgba(130, 170, 255, 0.45); outline-offset: 1px; }
+:focus-visible { outline: 3px solid rgba(195, 232, 141, 0.4); outline-offset: 1px; }
 ::selection { background: rgba(130, 170, 255, 0.32); }
 * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 
+/* A field of green grain rising from the lower left. The noise is a mask,
+   so the grain thins out with distance and never turns into a soft glow. */
+.grain {
+  position: fixed; inset: 0; pointer-events: none; background: linear-gradient(30deg, #d6f5a4, #7fb85a);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(62% 88% at calc(var(--l) - 60px) 108%, #000 12%, transparent 72%);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(62% 88% at calc(var(--l) - 60px) 108%, #000 12%, transparent 72%);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+}
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 /* Panels are told apart by fill and shadow alone. No outlines. */
@@ -47,7 +55,7 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   margin: 0 10px 6px; padding: 5px 10px; width: calc(100% - 20px); outline: none; border: 0;
   background: var(--fill); border-radius: calc(7px * var(--k));
 }
-#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(130, 170, 255, 0.4); }
+#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(195, 232, 141, 0.32); }
 ::placeholder { color: var(--faint); }
 #boards { overflow-y: auto; padding: 0 8px 10px; }
 .group { padding: 14px 8px 4px; color: var(--faint); font-size: 11px; font-weight: 600; }
@@ -71,11 +79,12 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 #needs.none { background: var(--fill); color: var(--muted); font-weight: 400; }
 .tips {
   position: fixed; bottom: 18px; left: var(--mid); transform: translateX(-50%); display: flex; gap: 16px;
-  color: var(--faint); font-size: 11px; pointer-events: none; white-space: nowrap;
+  color: var(--muted); font-size: 11px; pointer-events: none; white-space: nowrap;
+  padding: 6px 14px; border-radius: calc(9px * var(--k)); bottom: 14px;
 }
 .tips i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-.tips .agent { background: var(--blue); }
-.tips .human { background: var(--green); }
+.tips .agent { background: var(--green); }
+.tips .human { background: var(--blue); }
 .tips .wait { background: none; box-shadow: 0 0 0 1.5px var(--orange); }
 #welcome {
   position: fixed; top: 50%; left: var(--mid); transform: translate(-50%, -50%);
@@ -103,8 +112,8 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 article { padding: 10px 18px; }
 article header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
 .who { font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 54%; }
-.who.agent { color: var(--blue); }
-.who.human { color: var(--green); }
+.who.agent { color: var(--green); }
+.who.human { color: var(--blue); }
 .arrow { color: var(--faint); }
 .to { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30%; }
 time { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
@@ -143,14 +152,14 @@ article footer button:hover { color: var(--bright); }
 form { padding: 8px 12px 12px; display: grid; gap: 8px; }
 #hint { display: flex; gap: 10px; color: var(--faint); font-size: 11.5px; padding: 0 6px; }
 #hint b { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hint button { color: var(--blue); }
+#hint button { color: var(--green); }
 textarea {
   width: 100%; min-height: 56px; max-height: 200px; resize: none; outline: none; border: 0; padding: 9px 12px;
   background: var(--fill); border-radius: calc(10px * var(--k)); field-sizing: content;
 }
 .row { display: flex; gap: 8px; }
 #name { flex: 1; min-width: 0; height: 28px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
-.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--blue); color: #10142a; font-weight: 600; }
+.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--green); color: #16210a; font-weight: 600; }
 .send:hover { filter: brightness(1.08); }
 .send:active { filter: brightness(0.94); }
 
@@ -164,6 +173,7 @@ textarea {
 </style>
 </head>
 <body>
+<div class="grain"></div>
 <canvas id="map" aria-label="Map of who talks to whom"></canvas>
 
 <nav id="side" class="panel">
@@ -176,7 +186,7 @@ textarea {
 </nav>
 
 <div id="stats" class="panel"></div>
-<div class="tips">
+<div class="tips panel">
   <span><i class="agent"></i>Agent</span><span><i class="human"></i>Person</span><span><i class="wait"></i>Waiting for a person</span>
   <span>Click to read, drag to move, scroll to zoom, double click to fit</span>
 </div>
@@ -416,7 +426,7 @@ function fit(w, h) {
   goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
 }
 
-const BLUE = '130, 170, 255', GREEN = '195, 232, 141', ORANGE = '255, 150, 108', INK = '207, 210, 220';
+const BLUE = '130, 170, 255', GREEN = '195, 232, 141', ORANGE = '255, 150, 108', INK = '200, 211, 245';
 const toward = (from, to, rate) => from + (to - from) * rate;
 
 function draw() {
@@ -489,12 +499,30 @@ function draw() {
   const named = [];
   for (const n of nodes) {
     const human = n.kind === 'human';
-    const x = n.px, y = n.py, r = n.pr, tone = human ? GREEN : BLUE;
+    const x = n.px, y = n.py, r = n.pr, tone = human ? BLUE : GREEN;
     ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
-    ctx.fillStyle = `rgb(${tone})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, 6.283);
-    ctx.fill();
+    if (r * k < 3.5) {
+      ctx.fillStyle = `rgb(${tone})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 6.283);
+      ctx.fill();
+    } else {
+      // A dark disc with a coloured rim and a solid core. The disc hides
+      // the lines that end under it.
+      ctx.fillStyle = '#171826';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 6.283);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${tone}, 0.14)`;
+      ctx.fill();
+      ctx.strokeStyle = `rgb(${tone})`;
+      ctx.lineWidth = Math.max(1.3 * thin, r * 0.09);
+      ctx.stroke();
+      ctx.fillStyle = `rgb(${tone})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.42, 0, 6.283);
+      ctx.fill();
+    }
     if (n.lift > 0.02) {
       ctx.strokeStyle = `rgba(241, 242, 246, ${0.9 * n.lift})`;
       ctx.lineWidth = 1.5 * thin;
@@ -519,7 +547,7 @@ function draw() {
   ctx.font = `500 ${11 / k}px ${getComputedStyle(document.body).fontFamily}`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
-  ctx.strokeStyle = 'rgba(11, 12, 15, 0.9)';
+  ctx.strokeStyle = 'rgba(23, 24, 38, 0.9)';
   for (const n of named) {
     const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
