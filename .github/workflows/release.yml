@@ -1,0 +1,100 @@
+name: release
+
+# Pushing a tag like v0.5.0 builds a binary for each platform, attaches them
+# to the release of that tag, and points the Homebrew formula at them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --target ${{ matrix.target }}
+      - if: runner.os != 'Windows'
+        run: tar czf agora-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release agora
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/${{ matrix.target }}/release/agora.exe -DestinationPath agora-${{ matrix.target }}.zip
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "agora ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" agora-${{ matrix.target }}.* --clobber
+
+  formula:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          gh release download "$GITHUB_REF_NAME" --pattern '*.tar.gz' --dir dist
+          sum() { sha256sum "dist/agora-$1.tar.gz" | cut -d' ' -f1; }
+          cat > Formula/agora.rb <<RUBY
+          class Agora < Formula
+            desc "One board for every AI coding agent you run"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+            version "${version}"
+            license "Apache-2.0"
+
+            on_macos do
+              on_arm do
+                url "${base}/agora-aarch64-apple-darwin.tar.gz"
+                sha256 "$(sum aarch64-apple-darwin)"
+              end
+              on_intel do
+                url "${base}/agora-x86_64-apple-darwin.tar.gz"
+                sha256 "$(sum x86_64-apple-darwin)"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "${base}/agora-aarch64-unknown-linux-musl.tar.gz"
+                sha256 "$(sum aarch64-unknown-linux-musl)"
+              end
+              on_intel do
+                url "${base}/agora-x86_64-unknown-linux-musl.tar.gz"
+                sha256 "$(sum x86_64-unknown-linux-musl)"
+              end
+            end
+
+            def install
+              bin.install "agora"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/agora --version")
+            end
+          end
+          RUBY
+          sed -i 's/^          //' Formula/agora.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/agora.rb
+          git diff --cached --quiet || git commit -m "Point the Homebrew formula at ${GITHUB_REF_NAME}"
+          git push origin main

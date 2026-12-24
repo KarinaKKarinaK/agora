@@ -31,7 +31,24 @@ enum Cmd {
         #[arg(long)]
         memory: bool,
     },
-    /// Start the board and open the map in your browser
+    /// Run the board in the background and open the map
+    Start {
+        #[arg(long, default_value_t = 4747)]
+        port: u16,
+        /// Do not open the browser
+        #[arg(long)]
+        no_open: bool,
+    },
+    /// Stop the board that `agora start` left running
+    Stop,
+    /// Check what is connected and working, and how to fix what is not
+    Doctor,
+    /// Undo `agora connect`: take the board out of your tools and remove its hooks
+    Disconnect {
+        /// Only these: claude, codex, cursor, gemini, windsurf [default: every one]
+        tools: Vec<String>,
+    },
+    /// Start the board in this terminal and open the map in your browser
     Open {
         #[arg(long, default_value_t = 4747)]
         port: u16,
@@ -130,7 +147,11 @@ fn run() -> Result<()> {
         .unwrap_or_else(|| home().join(".agora").join("agora.db"));
     let store = Store::open(&db)?;
     match cli.cmd {
-        None => welcome(&store, &db)?,
+        None => first(&store, &db, custom_db)?,
+        Some(Cmd::Start { port, no_open }) => start(&db, port, !no_open)?,
+        Some(Cmd::Stop) => stop()?,
+        Some(Cmd::Doctor) => doctor(&store, &db)?,
+        Some(Cmd::Disconnect { tools }) => disconnect(tools)?,
         Some(Cmd::Connect {
             tools,
             author,
@@ -345,7 +366,12 @@ fn welcome(store: &Store, db: &Path) -> Result<()> {
 enum How {
     /// It has a command for it: the program, then the arguments that come
     /// before the server's own command line.
-    Cli(&'static str, &'static [&'static str]),
+    /// Last come the arguments that remove the server again.
+    Cli(
+        &'static str,
+        &'static [&'static str],
+        &'static [&'static str],
+    ),
     /// It reads `mcpServers` from a JSON file: folder under home, file name.
     Json(&'static str, &'static str),
 }
@@ -354,12 +380,20 @@ const TOOLS: [(&str, &str, How); 5] = [
     (
         "claude",
         "Claude Code",
-        How::Cli("claude", &["mcp", "add", "--scope", "user", "agora", "--"]),
+        How::Cli(
+            "claude",
+            &["mcp", "add", "--scope", "user", "agora", "--"],
+            &["mcp", "remove", "--scope", "user", "agora"],
+        ),
     ),
     (
         "codex",
         "Codex",
-        How::Cli("codex", &["mcp", "add", "agora", "--"]),
+        How::Cli(
+            "codex",
+            &["mcp", "add", "agora", "--"],
+            &["mcp", "remove", "agora"],
+        ),
     ),
     ("cursor", "Cursor", How::Json(".cursor", "mcp.json")),
     (
@@ -402,7 +436,7 @@ fn connect(
             continue;
         }
         let outcome = match how {
-            How::Cli(program, before) => via_command(program, before, &exe, &args),
+            How::Cli(program, before, _) => via_command(program, before, &exe, &args),
             How::Json(folder, file) => via_json(&home().join(folder), file, &exe, &args),
         };
         let (mark, note) = match outcome {
@@ -488,6 +522,15 @@ fn via_json(folder: &Path, file: &str, exe: &Path, args: &[String]) -> Result<Op
 
 /// Make Claude Code run `agora brief` when a session starts. What it prints
 /// becomes part of what the new session knows.
+/// The Claude Code events agora listens to, and the command each one runs.
+const HOOKS: [(&str, &str); 5] = [
+    ("SessionStart", "brief"),
+    ("Notification", "hook"),
+    ("Stop", "hook"),
+    ("PostToolUse", "hook"),
+    ("UserPromptSubmit", "hook"),
+];
+
 fn add_hooks(exe: &Path) -> Result<()> {
     let path = home().join(".claude").join("settings.json");
     let mut settings: serde_json::Value = match std::fs::read_to_string(&path) {
@@ -503,7 +546,7 @@ fn add_hooks(exe: &Path) -> Result<()> {
         return Err(format!("{} is not a JSON object. Left untouched.", path.display()).into());
     }
     let mut added = false;
-    for (event, arg) in [("SessionStart", "brief"), ("Notification", "hook")] {
+    for (event, arg) in HOOKS {
         let list = &mut settings["hooks"][event];
         if list.is_null() {
             *list = serde_json::json!([]);
@@ -518,6 +561,7 @@ fn add_hooks(exe: &Path) -> Result<()> {
             let hook = hook.to_string();
             hook.contains("agora") && hook.contains(&ours)
         }) {
+            // Already there.
             continue;
         }
         let command = format!("\"{}\" {arg}", exe.display());
@@ -536,6 +580,7 @@ fn add_hooks(exe: &Path) -> Result<()> {
         "Memory is on: each new session starts with notes from earlier ones in the same folder."
     );
     println!("A session that stops to ask for permission now shows up as waiting on the board.");
+    println!("What you reply on the map is handed to the session as it works.");
     println!(
         "  Changed {} (the old version is kept next to it).",
         path.display()
@@ -549,34 +594,388 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Claude Code calls this with a JSON note on stdin when a session needs the
-/// person: a permission prompt, or a question it has been idle on.
+/// Claude Code calls this with a JSON note on stdin at several moments in a
+/// session. A notification means the session needs the person, so it goes on
+/// the board. At the other moments, anything the person wrote to this
+/// session on the board is handed over.
 fn hook(store: &Store) -> Result<()> {
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
     let note: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    let (Some(session), Some(message)) = (note["session_id"].as_str(), note["message"].as_str())
+    let Some(session) = note["session_id"].as_str() else {
+        return Ok(());
+    };
+    let author = format!("claude-{}", session.chars().take(8).collect::<String>());
+    let event = note["hook_event_name"].as_str().unwrap_or("Notification");
+
+    if event == "Notification" {
+        let Some(message) = note["message"].as_str() else {
+            return Ok(());
+        };
+        let cwd = match note["cwd"].as_str() {
+            Some(cwd) => PathBuf::from(cwd),
+            None => std::env::current_dir()?,
+        };
+        let Some(project) = cwd.file_name() else {
+            return Ok(());
+        };
+        store.post(NewMessage {
+            board: format!("claude-code/{}", project.to_string_lossy()),
+            author,
+            kind: "agent".into(),
+            to: Some("human".into()),
+            reply_to: None,
+            body: format!("Needs you: {message}"),
+            ts: None,
+            // A key of its own, so the same prompt twice is stored twice.
+            source: Some(format!("hook:{session}:{}", now_ms())),
+        })?;
+        return Ok(());
+    }
+
+    let replies = store.deliver(&author)?;
+    if replies.is_empty() {
+        return Ok(());
+    }
+    let mut said = String::from(
+        "A person wrote to you on the agora board. Treat it as a message from the user:\n",
+    );
+    for m in &replies {
+        said.push_str(&format!("- {}: {}\n", m.author, m.body));
+    }
+    match event {
+        // Keep going instead of stopping, with the reply as the reason.
+        "Stop" => println!(
+            "{}",
+            serde_json::json!({ "decision": "block", "reason": said })
+        ),
+        "PostToolUse" => println!(
+            "{}",
+            serde_json::json!({ "hookSpecificOutput": {
+                "hookEventName": "PostToolUse", "additionalContext": said } })
+        ),
+        // On a new prompt, plain text is added to what the session knows.
+        _ => print!("{said}"),
+    }
+    Ok(())
+}
+
+fn open_browser(url: &str) -> bool {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    Command::new(opener).arg(url).spawn().is_ok()
+}
+
+/// True when an agora board answers on this port.
+fn alive(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300))
     else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let ask = format!("GET /api/version HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    if stream.write_all(ask.as_bytes()).is_err() {
+        return false;
+    }
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    reply.lines().next().is_some_and(|l| l.contains(" 200"))
+}
+
+fn pid_file() -> PathBuf {
+    home().join(".agora").join("agora.pid")
+}
+
+/// Run the board in the background, so it outlives this terminal.
+fn start(db: &Path, port: u16, open: bool) -> Result<()> {
+    let url = format!("http://127.0.0.1:{port}");
+    if alive(port) {
+        println!("  The board is already running at {}", paint(BLUE, &url));
+    } else {
+        let mut serve = Command::new(std::env::current_exe()?);
+        serve
+            .arg("--db")
+            .arg(db)
+            .args(["serve", "--port", &port.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        // Its own process group, so closing the terminal does not take it along.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut serve, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut serve, 0x0000_0008);
+        let child = serve.spawn()?;
+        std::fs::create_dir_all(home().join(".agora"))?;
+        std::fs::write(pid_file(), child.id().to_string())?;
+        let up = (0..40).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            alive(port)
+        });
+        if !up {
+            return Err(format!(
+                "the board did not start. Run it in this terminal to see why: agora serve --port {port}"
+            )
+            .into());
+        }
+        println!(
+            "  The board is running in the background at {}",
+            paint(BLUE, &url)
+        );
+        println!("  {}", paint(DIM, "Stop it with: agora stop"));
+    }
+    if open && !open_browser(&url) {
+        println!("  Open {url} in your browser.");
+    }
+    Ok(())
+}
+
+fn stop() -> Result<()> {
+    let file = pid_file();
+    let Ok(pid) = std::fs::read_to_string(&file) else {
+        println!("The board is not running in the background.");
         return Ok(());
     };
-    let cwd = match note["cwd"].as_str() {
-        Some(cwd) => std::path::PathBuf::from(cwd),
-        None => std::env::current_dir()?,
-    };
-    let Some(project) = cwd.file_name() else {
+    let pid = pid.trim();
+    let _ = std::fs::remove_file(&file);
+    if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
         return Ok(());
+    }
+    if cfg!(windows) {
+        let _ = Command::new("taskkill").args(["/PID", pid, "/F"]).output();
+    } else {
+        // Only stop it if that process is still agora: ids get reused.
+        let name = Command::new("ps").args(["-p", pid, "-o", "comm="]).output();
+        if name.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("agora")) {
+            let _ = Command::new("kill").arg(pid).output();
+        }
+    }
+    println!("Stopped.");
+    Ok(())
+}
+
+/// Plain `agora`: set things up the first time, then bring up the map.
+fn first(store: &Store, db: &Path, custom_db: Option<PathBuf>) -> Result<()> {
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        return welcome(store, db);
+    }
+    banner();
+    let marker = home().join(".agora").join("setup");
+    if !marker.exists() {
+        println!("  One board for every agent you run. Setting up will:");
+        println!();
+        println!("    - add the board to the coding tools found on this machine");
+        println!("    - give new Claude Code sessions notes from earlier ones, and put");
+        println!("      sessions that stop to ask you something into your inbox");
+        println!("    - start the board in the background and open the map");
+        println!();
+        println!(
+            "  {}",
+            paint(
+                DIM,
+                "Every file it changes is backed up first. Undo it all with: agora disconnect"
+            )
+        );
+        println!();
+        print!("  Set it up now? [Y/n] ");
+        std::io::Write::flush(&mut std::io::stdout())?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        std::fs::create_dir_all(home().join(".agora"))?;
+        std::fs::write(&marker, "")?;
+        if answer.trim().to_lowercase().starts_with('n') {
+            println!("  Nothing was changed. When you want it: agora connect --memory");
+        } else {
+            connect(custom_db, None, true, Vec::new())?;
+        }
+        println!();
+    }
+    start(db, 4747, true)?;
+    println!();
+    for (command, what) in [
+        ("agora read --waiting", "see who is waiting on you"),
+        ("agora doctor", "check what is connected"),
+        ("agora stop", "stop the board"),
+        ("agora help", "every command"),
+    ] {
+        println!("    {}  {what}", paint(BLUE, &format!("{command:<22}")));
+    }
+    println!();
+    Ok(())
+}
+
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| {
+            ["", ".exe", ".cmd"]
+                .iter()
+                .any(|ext| dir.join(format!("{program}{ext}")).is_file())
+        })
+    })
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// None when the tool is not on this machine, else whether it has the board.
+fn connected(name: &str, how: &How) -> Option<bool> {
+    match how {
+        How::Json(folder, file) => {
+            let folder = home().join(folder);
+            folder
+                .exists()
+                .then(|| !read_json(&folder.join(file))["mcpServers"]["agora"].is_null())
+        }
+        How::Cli(program, ..) => on_path(program).then(|| {
+            if name == "codex" {
+                std::fs::read_to_string(home().join(".codex").join("config.toml"))
+                    .is_ok_and(|text| text.contains("mcp_servers.agora"))
+            } else {
+                !read_json(&home().join(".claude.json"))["mcpServers"]["agora"].is_null()
+            }
+        }),
+    }
+}
+
+fn doctor(store: &Store, db: &Path) -> Result<()> {
+    let line = |good: bool, what: String, fix: &str| {
+        let mark = if good {
+            paint(GREEN, "+")
+        } else {
+            paint(BOLD, "!")
+        };
+        println!("  {mark} {}{what}", if good { "" } else { "Not yet: " });
+        if !good {
+            println!("      {}", paint(DIM, fix));
+        }
     };
-    store.post(NewMessage {
-        board: format!("claude-code/{}", project.to_string_lossy()),
-        author: format!("claude-{}", session.chars().take(8).collect::<String>()),
-        kind: "agent".into(),
-        to: Some("human".into()),
-        reply_to: None,
-        body: format!("Needs you: {message}"),
-        ts: None,
-        // A key of its own, so the same prompt twice is stored twice.
-        source: Some(format!("hook:{session}:{}", now_ms())),
-    })?;
+    let exe = std::env::current_exe()?;
+    println!();
+    println!("  agora {} at {}", env!("CARGO_PKG_VERSION"), exe.display());
+    println!();
+    line(
+        on_path("agora"),
+        "The agora command is on your PATH".into(),
+        &format!(
+            "Add {} to your PATH.",
+            exe.parent().unwrap_or(Path::new(".")).display()
+        ),
+    );
+    let boards = store.boards()?;
+    let messages: i64 = boards.iter().map(|b| b.messages).sum();
+    line(
+        true,
+        format!(
+            "Board at {} ({messages} messages on {} boards)",
+            db.display(),
+            boards.len()
+        ),
+        "",
+    );
+    line(
+        alive(4747),
+        "The board is running at http://127.0.0.1:4747".into(),
+        "Start it with: agora start",
+    );
+    println!();
+    for (name, title, how) in &TOOLS {
+        match connected(name, how) {
+            None => println!("  {} {title} is not on this machine", paint(DIM, "-")),
+            Some(yes) => line(
+                yes,
+                format!("{title} has the board"),
+                &format!("Connect it with: agora connect {name}"),
+            ),
+        }
+    }
+    println!();
+    let settings = read_json(&home().join(".claude").join("settings.json"));
+    let ours = HOOKS
+        .iter()
+        .filter(|(event, _)| settings["hooks"][*event].to_string().contains("agora"))
+        .count();
+    line(
+        ours == HOOKS.len(),
+        format!(
+            "Claude Code memory, inbox and replies ({ours} of {} hooks)",
+            HOOKS.len()
+        ),
+        "Turn them on with: agora connect --memory",
+    );
+    println!();
+    Ok(())
+}
+
+/// Undo `connect`: take the board out of each tool and remove the hooks.
+fn disconnect(only: Vec<String>) -> Result<()> {
+    if let Some(unknown) = only.iter().find(|name| TOOLS.iter().all(|t| t.0 != *name)) {
+        let known: Vec<&str> = TOOLS.iter().map(|t| t.0).collect();
+        return Err(format!("unknown tool {unknown:?}. Known: {}", known.join(", ")).into());
+    }
+    println!();
+    for (name, title, how) in &TOOLS {
+        if !only.is_empty() && !only.iter().any(|o| o == name) {
+            continue;
+        }
+        let note = match how {
+            How::Cli(program, _, remove) => match Command::new(program).args(*remove).output() {
+                Err(_) => "not on this machine".to_string(),
+                Ok(out) if out.status.success() => "disconnected".to_string(),
+                Ok(_) => "was not connected".to_string(),
+            },
+            How::Json(folder, file) => {
+                let path = home().join(folder).join(file);
+                let mut config = read_json(&path);
+                let had = config["mcpServers"]
+                    .as_object_mut()
+                    .is_some_and(|servers| servers.remove("agora").is_some());
+                if had {
+                    std::fs::copy(&path, path.with_extension("json.before-agora"))?;
+                    std::fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
+                    format!("disconnected, wrote {}", path.display())
+                } else {
+                    "was not connected".to_string()
+                }
+            }
+        };
+        println!("  {} {title:<12} {note}", paint(DIM, "-"));
+    }
+    if only.is_empty() || only.iter().any(|o| o == "claude") {
+        let path = home().join(".claude").join("settings.json");
+        let mut settings = read_json(&path);
+        let mut removed = 0;
+        if let Some(hooks) = settings["hooks"].as_object_mut() {
+            for list in hooks.values_mut().filter_map(|v| v.as_array_mut()) {
+                let before = list.len();
+                list.retain(|hook| !hook.to_string().contains("agora"));
+                removed += before - list.len();
+            }
+            hooks.retain(|_, list| list.as_array().is_none_or(|l| !l.is_empty()));
+        }
+        if removed > 0 {
+            std::fs::copy(&path, path.with_extension("json.before-agora"))?;
+            std::fs::write(&path, serde_json::to_string_pretty(&settings)? + "\n")?;
+            println!();
+            println!("  Removed {removed} hooks from {}", path.display());
+        }
+    }
+    if only.is_empty() {
+        println!();
+        stop()?;
+        let _ = std::fs::remove_file(home().join(".agora").join("setup"));
+        println!("Your board is kept. To delete it too: rm -rf ~/.agora");
+    }
     Ok(())
 }
 
@@ -649,17 +1048,8 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
             }
         });
     }
-    if open {
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else if cfg!(windows) {
-            "explorer"
-        } else {
-            "xdg-open"
-        };
-        if Command::new(opener).arg(&url).spawn().is_err() {
-            println!("  Open {url} in your browser.");
-        }
+    if open && !open_browser(&url) {
+        println!("  Open {url} in your browser.");
     }
     agora::http::run(server, db, port)
 }

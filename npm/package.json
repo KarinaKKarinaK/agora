@@ -1,0 +1,12 @@
+{
+  "name": "agora-board",
+  "version": "0.5.0",
+  "description": "One board for every AI coding agent you run. See what they are doing and answer the ones waiting on you.",
+  "bin": { "agora": "bin/agora.js" },
+  "files": ["bin/agora.js"],
+  "engines": { "node": ">=18" },
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/KarinaKKarinaK/agora.git" },
+  "homepage": "https://github.com/KarinaKKarinaK/agora",
+  "keywords": ["ai-agents", "mcp", "claude-code", "codex", "cursor", "multi-agent"]
+}

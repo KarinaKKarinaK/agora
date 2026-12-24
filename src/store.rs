@@ -38,6 +38,9 @@ CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(author, recipient, id);
 CREATE INDEX IF NOT EXISTS messages_board_ts ON messages(board, ts);
 CREATE INDEX IF NOT EXISTS messages_kind ON messages(kind, author);
+CREATE TABLE IF NOT EXISTS delivered (
+  message INTEGER PRIMARY KEY REFERENCES messages(id)
+);
 CREATE TABLE IF NOT EXISTS handled (
   message INTEGER PRIMARY KEY REFERENCES messages(id)
 );
@@ -392,6 +395,31 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What people wrote on the board to this author, or in reply to it, that
+    /// it has not been handed yet. Each message is returned once. Messages
+    /// brought in from session files are left out: the agent has seen those.
+    pub fn deliver(&self, author: &str) -> Result<Vec<Message>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM messages
+             WHERE kind = 'human' AND source IS NULL
+               AND (recipient = ?1 OR parent IN (SELECT id FROM messages WHERE author = ?1))
+               AND id NOT IN (SELECT message FROM delivered)
+             ORDER BY id"
+        );
+        let found: Vec<Message> = self
+            .conn
+            .prepare(&sql)?
+            .query_map([author], to_message)?
+            .collect::<rusqlite::Result<_>>()?;
+        for m in &found {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO delivered (message) VALUES (?1)",
+                [m.id],
+            )?;
+        }
+        Ok(found)
+    }
+
     /// Take a message off the waiting list without answering it.
     pub fn handle(&self, id: i64) -> Result<()> {
         self.conn
@@ -677,6 +705,32 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].time, "1970-01-01 00:00:01");
         assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn replies_are_delivered_once() {
+        let s = Store::in_memory().unwrap();
+        let report = s.post(msg("scout", "done, two leaks")).unwrap().id;
+        let direct = NewMessage {
+            kind: "human".into(),
+            to: Some("scout".into()),
+            ..msg("ada", "which two?")
+        };
+        let reply = NewMessage {
+            kind: "human".into(),
+            reply_to: Some(report),
+            ..msg("ada", "fix the first one")
+        };
+        let other = NewMessage {
+            kind: "human".into(),
+            to: Some("probe".into()),
+            ..msg("ada", "not for scout")
+        };
+        let want = [s.post(direct).unwrap().id, s.post(reply).unwrap().id];
+        s.post(other).unwrap();
+        let got: Vec<i64> = s.deliver("scout").unwrap().iter().map(|m| m.id).collect();
+        assert_eq!(got, want);
+        assert!(s.deliver("scout").unwrap().is_empty());
     }
 
     #[test]

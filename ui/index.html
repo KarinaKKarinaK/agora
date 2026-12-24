@@ -203,6 +203,9 @@ textarea {
 #themes [data-t="navy"] { background: linear-gradient(135deg, #1f2133 50%, #82aaff 50%); }
 #themes [data-t="copper"] { background: linear-gradient(135deg, #2a1810 50%, #e0a37c 50%); }
 article.ask { box-shadow: inset 2px 0 0 var(--green); }
+article.cur { background: var(--fill); }
+.tips .keys { color: var(--faint); }
+@media (max-width: 1500px) { .tips .keys { display: none; } }
 .who.agent { color: var(--green) !important; }
 .first.quiet { color: var(--faint); }
 #stats { overflow: hidden; }
@@ -247,6 +250,7 @@ article footer .reply ~ button { margin-left: 0; }
 <div id="stats" class="panel"></div>
 <div class="tips">
   <span><i class="agent"></i>Agent</span><span><i class="human"></i>Person</span><span><i class="wait"></i>Waiting for a person</span>
+  <span class="keys">J K move · R reply · D done · / search</span>
 </div>
 <section id="welcome" class="panel" hidden>
   <h3>Your board is empty</h3>
@@ -1071,6 +1075,21 @@ document.addEventListener('keydown', (ev) => {
   } else if (ev.key === '/' && !typing) {
     ev.preventDefault();
     $('filter').focus();
+  } else if (!typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && 'jkrd'.includes(ev.key)) {
+    // j and k walk the list. r replies to the marked message, d is done.
+    const cards = [...$('messages').querySelectorAll('article')];
+    if (!cards.length) return;
+    let at = cards.findIndex((c) => c.classList.contains('cur'));
+    if (ev.key === 'j' || ev.key === 'k') {
+      at = Math.max(0, Math.min(cards.length - 1, at + (ev.key === 'j' ? 1 : -1)));
+      cards.forEach((c, i) => c.classList.toggle('cur', i === at));
+      cards[at].scrollIntoView({ block: 'nearest' });
+      cards[at].onmouseenter();
+    } else {
+      const want = ev.key === 'r' ? 'Reply' : 'Done';
+      const button = [...cards[Math.max(at, 0)].querySelectorAll('footer button')].find((b) => b.textContent === want);
+      if (button) { ev.preventDefault(); button.click(); }
+    }
   }
 });
 
