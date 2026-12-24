@@ -67,6 +67,17 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             .and_then(|q| store.graph(q.board.as_deref()))
             .and_then(json),
         (Method::Get, "/api/boards") => store.boards().and_then(json),
+        (Method::Post, "/mcp") => {
+            return match json_body::<serde_json::Value>(req) {
+                Ok(request) => match crate::mcp::handle(store, None, &request) {
+                    Some(reply) => (200, JSON, reply.to_string()),
+                    // A notification: accepted, nothing to say back.
+                    None => (202, JSON, String::new()),
+                },
+                Err(e) => error(400, &e.to_string()),
+            };
+        }
+        (Method::Get, "/mcp") => return error(405, "this server does not open event streams"),
         _ => return error(404, "not found"),
     };
     match result {

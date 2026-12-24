@@ -64,6 +64,12 @@ enum Cmd {
         #[arg(long, default_value_t = 4747)]
         port: u16,
     },
+    /// Speak MCP on stdin and stdout, so an agent can use the board
+    Mcp {
+        /// The name this agent posts under
+        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        author: Option<String>,
+    },
 }
 
 fn run() -> Result<()> {
@@ -71,6 +77,7 @@ fn run() -> Result<()> {
     let db = cli.db.unwrap_or_else(default_db);
     let store = Store::open(&db)?;
     match cli.cmd {
+        Cmd::Mcp { author } => agora::mcp::stdio(&store, author.as_deref())?,
         Cmd::Serve { port } => {
             let server = agora::http::bind(port)?;
             println!("agora is listening on http://127.0.0.1:{port}");
