@@ -207,8 +207,14 @@ article.ask { box-shadow: inset 2px 0 0 var(--green); }
 .first.quiet { color: var(--faint); }
 #stats { overflow: hidden; }
 @media (max-width: 1500px) { #stats .where { display: none; } }
-@media (max-width: 1380px) { #stats span:not(.live):nth-of-type(n+4) { display: none; } }
-@media (max-width: 1180px) { #stats span:not(.live), #notify { display: none; } }
+@media (max-width: 1380px) { #stats .stat:nth-of-type(n+3) { display: none; } }
+@media (max-width: 1180px) { #stats .stat, #notify { display: none; } }
+#stats .stat, #stats .where { color: inherit; cursor: pointer; white-space: nowrap; text-align: left; }
+#stats .stat:hover, #stats .where:hover { color: var(--bright); }
+.brand { cursor: pointer; }
+article footer .reply ~ button { margin-left: 0; }
+@keyframes flash { from { box-shadow: 0 0 0 2px var(--green); } to { box-shadow: 0 0 0 2px transparent; } }
+#panel.flash { animation: flash 0.9s ease-out; }
 .first { color: var(--green); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.09em; }
 #tabs button, .board, #clear, .send, #needs { cursor: pointer; }
 @media (max-width: 900px) {
@@ -396,17 +402,26 @@ function showStats() {
   const agents = nodes.length - people;
   const here = board ? boards.find((b) => b.name === board) : null;
   const total = here ? here.messages : boards.reduce((sum, b) => sum + b.messages, 0);
-  const stat = (n, word) => {
-    const span = el('span');
-    span.append(el('b', '', n.toLocaleString()), ' ' + word);
-    return span;
+  // Each count is a way in: to the messages, or to the person on the map.
+  const stat = (n, word, title, go) => {
+    const button = el('button', 'stat');
+    button.type = 'button';
+    button.title = title;
+    button.onclick = go;
+    button.append(el('b', '', n.toLocaleString()), ' ' + word);
+    return button;
   };
+  const person = nodes.find((n) => n.kind === 'human');
+  const where = el('button', 'where', '/ ' + (board || 'all boards'));
+  where.type = 'button';
+  where.title = board ? 'Show every board together' : 'Every board is on screen';
+  where.onclick = () => { if (board) pick(''); };
   const needs = el('button', waiting.length ? '' : 'none');
   needs.id = 'needs';
   needs.type = 'button';
   needs.title = 'Agents whose last message to a person has no answer yet';
   needs.append(el('b', '', waiting.length === 200 ? '200+' : String(waiting.length)), ' waiting for you');
-  needs.onclick = () => setMode('waiting');
+  needs.onclick = showWaiting;
   const bell = el('button', notify ? 'on' : '', notify ? 'Notify on' : 'Notify off');
   bell.id = 'notify';
   bell.type = 'button';
@@ -414,10 +429,10 @@ function showStats() {
   bell.onclick = toggleNotify;
   $('stats').replaceChildren(
     el('span', 'live', 'Live'),
-    el('span', 'where', '/ ' + (board || 'all boards')),
-    stat(agents, plural(agents, 'agent')),
-    stat(people, plural(people, 'person', 'people')),
-    stat(total, plural(total, 'message')),
+    where,
+    stat(agents, plural(agents, 'agent'), 'Read what the agents wrote', () => setMode('all')),
+    stat(people, plural(people, 'person', 'people'), 'Find the person on the map', () => { if (person && selected !== person.id) select(person.id); }),
+    stat(total, plural(total, 'message'), 'Read every message here', () => setMode('all')),
     bell,
     needs,
   );
@@ -439,6 +454,24 @@ function tell() {
     }
   }
   told = new Set(waiting.map((m) => m.id));
+}
+
+// Open the inbox and bring the agents that are waiting into view.
+function showWaiting() {
+  setMode('waiting');
+  $('messages').scrollTop = 0;
+  const who = nodes.filter((n) => waitingBy.has(n.id));
+  if (!who.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of who) {
+    x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x);
+    y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y);
+  }
+  const k = Math.max(0.5, Math.min(1.6, 520 / (x1 - x0 + 260), 420 / (y1 - y0 + 220)));
+  goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
+  auto = false;
+  $('panel').classList.remove('flash');
+  requestAnimationFrame(() => $('panel').classList.add('flash'));
 }
 
 function setMode(next) {
@@ -774,6 +807,13 @@ new ResizeObserver(() => { dirty = true; }).observe(canvas);
 function select(id) {
   if (id === null && !selected) return;
   selected = selected === id ? null : id;
+  // Bring the chosen one to the middle. Letting go fits the map again.
+  const n = byId.get(selected);
+  auto = !n;
+  if (n) {
+    const k = Math.max(goal.k, 0.9);
+    goal = { k, x: -n.x * k, y: -n.y * k };
+  }
   setReply(null);
   dirty = true;
   refresh();
@@ -924,7 +964,10 @@ function card(m, tag) {
   foot.append(el('span', '', `#${m.id}`));
   if (m.reply_to) foot.append(el('span', '', `Re #${m.reply_to}`));
   if (!board) {
-    const where = el('span', '', m.board);
+    const where = el('button', '', m.board);
+    where.type = 'button';
+    where.title = 'Open this board';
+    where.onclick = () => pick(m.board);
     where.style.color = `rgb(${toneOf(m.board)})`;
     foot.append(where);
   }
@@ -933,7 +976,17 @@ function card(m, tag) {
   reply.onclick = () => { setReply(m.id); $('body').focus(); };
   foot.append(reply);
 
+  if (tag === 'Asks you' || tag === 'Reported') {
+    const done = el('button', '', 'Done');
+    done.type = 'button';
+    done.title = 'Take this off your list without answering';
+    done.onclick = () => api('/api/handled', { id: m.id }).then(refresh);
+    foot.append(done);
+  }
   const article = el('article', tag === 'Asks you' ? 'ask' : '');
+  // Pointing at a message points at its author on the map.
+  article.onmouseenter = () => { hover = byId.get(m.author) || null; dirty = true; };
+  article.onmouseleave = () => { hover = null; dirty = true; };
   article.append(head, render(m.body), foot);
   return article;
 }
@@ -1005,6 +1058,8 @@ $('body').addEventListener('keydown', (ev) => {
 });
 $('clear').onclick = () => select(selected);
 $('filter').oninput = showBoards;
+document.querySelector('.brand').onclick = () => pick('');
+document.querySelector('.brand').title = 'Show every board together';
 let traceTimer = 0;
 $('trace').oninput = () => { clearTimeout(traceTimer); traceTimer = setTimeout(refresh, 250); };
 // "/" jumps to the board search. Escape leaves a field or a selection.
@@ -1025,7 +1080,18 @@ $('name').value = localStorage.getItem('agora.name') || '';
 setTheme(['navy', 'copper'].includes(localStorage.getItem('agora.theme')) ? localStorage.getItem('agora.theme') : 'graphite');
 setReply(null);
 refresh();
-setInterval(() => { if (!document.hidden || notify) refresh(); }, 2000);
+// Ask often whether anything changed, and fetch the rest only when it did.
+let version = '';
+setInterval(async () => {
+  if (document.hidden && !notify) return;
+  try {
+    const next = await api('/api/version');
+    if (next !== version) { version = next; refresh(); }
+    $('status').textContent = '';
+  } catch (e) {
+    $('status').textContent = 'Offline';
+  }
+}, 2000);
 requestAnimationFrame(frame);
 </script>
 </body>

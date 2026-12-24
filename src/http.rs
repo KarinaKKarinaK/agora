@@ -67,6 +67,13 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             .and_then(|q| store.graph(q.board.as_deref()))
             .and_then(json),
         (Method::Get, "/api/boards") => store.boards().and_then(json),
+        (Method::Get, "/api/version") => store.version().and_then(json),
+        (Method::Post, "/api/handled") => json_body::<serde_json::Value>(req)
+            .and_then(|v| match v["id"].as_i64() {
+                Some(id) => store.handle(id),
+                None => Err("id is required".into()),
+            })
+            .and_then(|()| json(serde_json::json!({ "ok": true }))),
         (Method::Get, "/") => {
             let page = include_str!("../ui/index.html");
             return (200, "text/html; charset=utf-8", page.to_string());

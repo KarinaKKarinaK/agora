@@ -85,6 +85,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Take a message off your waiting list without answering it
+    Done {
+        /// The message id, as shown by `agora read --waiting`
+        id: i64,
+    },
     /// Find which agent said something first, and who repeated it
     Blame {
         /// A phrase to look for, for example a claim from a final report
@@ -197,6 +202,10 @@ fn run() -> Result<()> {
             } else {
                 messages.iter().for_each(print);
             }
+        }
+        Some(Cmd::Done { id }) => {
+            store.handle(id)?;
+            println!("#{id} is off your list.");
         }
         Some(Cmd::Blame { text, board }) => {
             let said = store.read(&Query {

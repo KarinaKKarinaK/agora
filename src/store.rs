@@ -15,6 +15,7 @@ const DEDUPE_MIN: usize = 40;
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+PRAGMA synchronous = NORMAL;
 CREATE TABLE IF NOT EXISTS messages (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     ts        INTEGER NOT NULL,
@@ -35,6 +36,11 @@ CREATE INDEX IF NOT EXISTS messages_board ON messages(board, id);
 CREATE INDEX IF NOT EXISTS messages_dedupe ON messages(board, norm_hash);
 CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(author, recipient, id);
+CREATE INDEX IF NOT EXISTS messages_board_ts ON messages(board, ts);
+CREATE INDEX IF NOT EXISTS messages_kind ON messages(kind, author);
+CREATE TABLE IF NOT EXISTS handled (
+  message INTEGER PRIMARY KEY REFERENCES messages(id)
+);
 ";
 
 const COLUMNS: &str = "id, ts, strftime('%Y-%m-%d %H:%M:%S', ts / 1000, 'unixepoch'), \
@@ -109,8 +115,7 @@ pub struct Node {
     pub id: String,
     pub kind: String,
     pub messages: i64,
-    /// The board this author posts on. Kept simple: the first by name when
-    /// there are several, which only happens for people.
+    /// The board this author posts on most.
     pub board: String,
 }
 
@@ -278,6 +283,7 @@ impl Store {
                  AND (?7 IS NULL OR instr(lower(body), lower(?7)) > 0)
                  AND (?8 IS NULL OR ts >= ?8)
                  AND (?6 = 0 OR (kind = 'agent'
+                   AND id NOT IN (SELECT message FROM handled)
                    AND recipient IN (SELECT author FROM messages WHERE kind = 'human')
                    AND NOT EXISTS (
                      SELECT 1 FROM messages n WHERE n.id > messages.id AND (
@@ -309,7 +315,10 @@ impl Store {
     /// addressed to someone or replies to someone else's message.
     pub fn graph(&self, board: Option<&str>) -> Result<Graph> {
         let mut stmt = self.conn.prepare(
-            "SELECT author, MAX(kind), COUNT(*), MIN(board) FROM messages
+            "SELECT author, MAX(kind), COUNT(*),
+                    (SELECT board FROM messages b WHERE b.author = m.author
+                     GROUP BY board ORDER BY COUNT(*) DESC, board LIMIT 1)
+             FROM messages m
              WHERE (?1 IS NULL OR board = ?1)
              GROUP BY author ORDER BY author",
         )?;
@@ -381,6 +390,26 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Take a message off the waiting list without answering it.
+    pub fn handle(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("INSERT OR IGNORE INTO handled (message) VALUES (?1)", [id])
+            .map_err(|_| format!("there is no message #{id}"))?;
+        Ok(())
+    }
+
+    /// Changes whenever the board does. Clients ask for this often and
+    /// fetch the rest only when it differs from last time.
+    pub fn version(&self) -> Result<String> {
+        Ok(self.conn.query_row(
+            "SELECT (SELECT COALESCE(MAX(id), 0) FROM messages) || '.' ||
+                    (SELECT COUNT(*) FROM handled) || '.' ||
+                    (SELECT COUNT(*) FROM labels)",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     /// Give an author a readable name to show in place of its id, such as
@@ -648,6 +677,32 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].time, "1970-01-01 00:00:01");
         assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn handled_messages_stop_waiting() {
+        let s = Store::in_memory().unwrap();
+        let human = NewMessage {
+            kind: "human".into(),
+            to: Some("scout".into()),
+            ..msg("ada", "check the grader")
+        };
+        s.post(human).unwrap();
+        let report = NewMessage {
+            to: Some("ada".into()),
+            ..msg("scout", "done, two leaks")
+        };
+        let id = s.post(report).unwrap().id;
+        let waiting = Query {
+            waiting: true,
+            ..Default::default()
+        };
+        let before = s.version().unwrap();
+        assert_eq!(s.read(&waiting).unwrap().len(), 1);
+        s.handle(id).unwrap();
+        assert!(s.read(&waiting).unwrap().is_empty());
+        assert_ne!(s.version().unwrap(), before);
+        assert!(s.handle(9999).is_err());
     }
 
     #[test]
