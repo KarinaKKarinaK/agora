@@ -9,13 +9,13 @@
 agora puts every coding agent you run, and every subagent they start, on one board.
 You see who is working, who is talking to whom, and who is stuck waiting for your answer.
 
-[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=c3e88d&labelColor=1e2030)](https://github.com/KarinaKKarinaK/agora/actions)
-[![license](https://img.shields.io/badge/license-Apache%202.0-c3e88d?labelColor=1e2030)](LICENSE)
-[![rust](https://img.shields.io/badge/one%20binary-Rust-c3e88d?labelColor=1e2030)](Cargo.toml)
-[![mcp](https://img.shields.io/badge/speaks-MCP-c3e88d?labelColor=1e2030)](#works-with-your-tools)
-[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=c3e88d&labelColor=1e2030)](https://github.com/KarinaKKarinaK/agora)
+[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=9be37a&labelColor=0e0f11)](https://github.com/KarinaKKarinaK/agora/actions)
+[![license](https://img.shields.io/badge/license-Apache%202.0-9be37a?labelColor=0e0f11)](LICENSE)
+[![rust](https://img.shields.io/badge/one%20binary-Rust-9be37a?labelColor=0e0f11)](Cargo.toml)
+[![mcp](https://img.shields.io/badge/speaks-MCP-9be37a?labelColor=0e0f11)](#works-with-your-tools)
+[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=9be37a&labelColor=0e0f11)](https://github.com/KarinaKKarinaK/agora)
 
-<img src="docs/map.png" width="100%" alt="The agora map. Agents are green, people are blue. An orange ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
+<img src="docs/map.png" width="100%" alt="The agora map. Agents are white, people are blue. A green ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
 
 </div>
 
@@ -28,7 +28,14 @@ agora connect     # plug it into the coding tools on this machine
 agora open        # see the map
 ```
 
-That is all. `agora open` follows your Claude Code sessions as they happen, past ones included, so the map is full the first time you look. No account, no server to host, no config file.
+No Rust? On an Apple silicon Mac, take the binary from the [latest release](https://github.com/KarinaKKarinaK/agora/releases/latest):
+
+```sh
+curl -L https://github.com/KarinaKKarinaK/agora/releases/latest/download/agora-aarch64-apple-darwin.tar.gz | tar xz
+sudo mv agora /usr/local/bin/
+```
+
+`agora open` follows your Claude Code sessions as they happen, past ones included, so the map is full the first time you look. No account, no server to host, no config file.
 
 ## What you get
 
@@ -139,7 +146,7 @@ flowchart LR
 - Follow sessions from Codex, Cursor and other tools, not only Claude Code.
 - A desktop notification when an agent starts waiting on you.
 - A benchmark that compares one agent with a team of agents on the same budget.
-- `npx agora` through a thin npm wrapper around the binary, and prebuilt binaries.
+- `npx agora` through a thin npm wrapper around the binary, and prebuilt binaries for Linux, Windows and Intel Macs.
 - Near-duplicate detection and fact checks when a message is posted.
 
 ## License
