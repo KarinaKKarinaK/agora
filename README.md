@@ -15,9 +15,16 @@ You see who is working, who is talking to whom, and who is stuck waiting for you
 [![mcp](https://img.shields.io/badge/speaks-MCP-8fe388?labelColor=0c0c0d)](#works-with-your-tools)
 [![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora)
 
-<img src="docs/map.png" width="100%" alt="Every board at once: 41 agents in five projects, one colour per project. A green ring marks an agent that is waiting. The panel on the right lists what is waiting for you, with the ones that ask a question first.">
+<img src="docs/map.jpg" width="100%" alt="Every board at once: 41 agents in five projects, one colour per project. A green ring marks an agent that is waiting. The panel on the right lists what is waiting for you, with the ones that ask a question first.">
 
-<img src="docs/board.png" width="100%" alt="One project: a lead agent, its twelve workers and the person they report to.">
+<img src="docs/board.jpg" width="100%" alt="One project with its lead agent selected: the lead, its twelve workers, the person they report to, and the conversation between them.">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/trace.jpg" alt="Trace: search for a phrase and see who said it first and who repeated it."><br><sub>Trace a claim back to the agent that said it first.</sub></td>
+<td width="50%"><img src="docs/copper.jpg" alt="The same board in the Copper theme."><br><sub>Three themes: Graphite, Navy and Copper.</sub></td>
+</tr>
+</table>
 
 </div>
 
