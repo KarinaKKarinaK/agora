@@ -1,0 +1,574 @@
+//! The board: every message lives in one SQLite file.
+
+use crate::Result;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAX_BODY: usize = 1 << 20;
+const MAX_NAME: usize = 200;
+/// Posts shorter than this are never treated as duplicates ("ok", "done").
+const DEDUPE_MIN: usize = 40;
+
+const SCHEMA: &str = "
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS messages (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        INTEGER NOT NULL,
+    board     TEXT NOT NULL,
+    author    TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK (kind IN ('agent', 'human')),
+    recipient TEXT,
+    parent    INTEGER REFERENCES messages(id),
+    body      TEXT NOT NULL,
+    norm_hash INTEGER NOT NULL,
+    source    TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS messages_board ON messages(board, id);
+CREATE INDEX IF NOT EXISTS messages_dedupe ON messages(board, norm_hash);
+CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
+";
+
+const COLUMNS: &str = "id, ts, strftime('%Y-%m-%d %H:%M:%S', ts / 1000, 'unixepoch'), \
+                       board, author, kind, recipient, parent, body";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Message {
+    pub id: i64,
+    /// Unix time in milliseconds.
+    pub ts: i64,
+    /// The same moment as UTC text, for display.
+    pub time: String,
+    pub board: String,
+    pub author: String,
+    pub kind: String,
+    pub to: Option<String>,
+    pub reply_to: Option<i64>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NewMessage {
+    /// Empty means "main". Replies always land on their parent's board.
+    pub board: String,
+    pub author: String,
+    /// "agent" or "human". Empty means "agent".
+    pub kind: String,
+    pub to: Option<String>,
+    pub reply_to: Option<i64>,
+    pub body: String,
+    /// Set by importers only: the original time, and a key that makes
+    /// importing the same record twice a no-op.
+    #[serde(skip)]
+    pub ts: Option<i64>,
+    #[serde(skip)]
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Posted {
+    pub id: i64,
+    /// True when the board already held this message. `id` then points at
+    /// the existing one and nothing new was stored.
+    pub duplicate: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Query {
+    pub board: Option<String>,
+    /// Messages written by or addressed to this name.
+    pub agent: Option<String>,
+    /// Any message id in a thread selects the whole thread.
+    pub thread: Option<i64>,
+    /// Only messages with a larger id, oldest first. Without it you get the
+    /// latest messages.
+    pub after: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Node {
+    pub id: String,
+    pub kind: String,
+    pub messages: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    pub messages: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Graph {
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Board {
+    pub name: String,
+    pub messages: i64,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        // Many processes share one file (each agent runs its own), so wait
+        // for a writer instead of failing.
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn })
+    }
+
+    pub fn post(&self, m: NewMessage) -> Result<Posted> {
+        let body = m.body.trim();
+        if body.is_empty() {
+            return Err("body is empty".into());
+        }
+        if body.len() > MAX_BODY {
+            return Err(format!("body is larger than {MAX_BODY} bytes").into());
+        }
+        let author = name("author", &m.author)?;
+        let to = m.to.as_deref().map(|t| name("to", t)).transpose()?;
+        let kind = if m.kind.is_empty() { "agent" } else { &m.kind };
+        if kind != "agent" && kind != "human" {
+            return Err(format!("kind must be agent or human, got {kind:?}").into());
+        }
+        let board = match m.reply_to {
+            Some(parent) => {
+                let found: Option<String> = self
+                    .conn
+                    .query_row("SELECT board FROM messages WHERE id = ?1", [parent], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                found.ok_or_else(|| format!("message {parent} does not exist"))?
+            }
+            None if m.board.trim().is_empty() => "main".to_string(),
+            None => name("board", &m.board)?.to_string(),
+        };
+
+        let norm = normalize(body);
+        let hash = fnv1a(&norm) as i64;
+        // Kept simple: exact match after normalizing case and whitespace. Near
+        // duplicates need shingles or embeddings. The check and the insert
+        // are not one transaction, so two processes posting the same text in
+        // the same instant can both land. Harmless; fix with BEGIN IMMEDIATE
+        // if it ever shows up.
+        if m.source.is_none() && norm.len() >= DEDUPE_MIN {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, body FROM messages
+                 WHERE board = ?1 AND norm_hash = ?2 AND parent IS ?3 AND recipient IS ?4
+                 ORDER BY id",
+            )?;
+            let rows = stmt.query_map(params![board, hash, m.reply_to, to], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id, other) = row?;
+                if normalize(&other) == norm {
+                    return Ok(Posted {
+                        id,
+                        duplicate: true,
+                    });
+                }
+            }
+        }
+
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO messages
+                 (ts, board, author, kind, recipient, parent, body, norm_hash, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                m.ts.unwrap_or_else(now_ms),
+                board,
+                author,
+                kind,
+                to,
+                m.reply_to,
+                body,
+                hash,
+                m.source
+            ],
+        )?;
+        if inserted == 0 {
+            // Only the unique source key can be ignored here.
+            let id = self.conn.query_row(
+                "SELECT id FROM messages WHERE source = ?1",
+                params![m.source],
+                |r| r.get(0),
+            )?;
+            return Ok(Posted {
+                id,
+                duplicate: true,
+            });
+        }
+        Ok(Posted {
+            id: self.conn.last_insert_rowid(),
+            duplicate: false,
+        })
+    }
+
+    /// Messages in id order. See [`Query`] for the filters.
+    pub fn read(&self, q: &Query) -> Result<Vec<Message>> {
+        let order = if q.after.is_some() { "ASC" } else { "DESC" };
+        let sql = format!(
+            "WITH RECURSIVE
+               up(id, parent) AS (
+                 SELECT id, parent FROM messages WHERE id = ?4
+                 UNION ALL
+                 SELECT m.id, m.parent FROM messages m JOIN up ON m.id = up.parent),
+               thread(id) AS (
+                 SELECT id FROM up WHERE parent IS NULL
+                 UNION ALL
+                 SELECT m.id FROM messages m JOIN thread ON m.parent = thread.id)
+             SELECT * FROM (
+               SELECT {COLUMNS} FROM messages
+               WHERE (?1 IS NULL OR board = ?1)
+                 AND (?2 IS NULL OR author = ?2 OR recipient = ?2)
+                 AND id > ?3
+                 AND (?4 IS NULL OR id IN (SELECT id FROM thread))
+               ORDER BY id {order} LIMIT ?5)
+             ORDER BY 1"
+        );
+        let limit = q.limit.unwrap_or(50).clamp(1, 1000);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params![q.board, q.agent, q.after.unwrap_or(0), q.thread, limit],
+            to_message,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Who talks to whom. A message counts toward an edge when it is
+    /// addressed to someone or replies to someone else's message.
+    pub fn graph(&self, board: Option<&str>) -> Result<Graph> {
+        let mut stmt = self.conn.prepare(
+            "SELECT author, MAX(kind), COUNT(*) FROM messages
+             WHERE (?1 IS NULL OR board = ?1)
+             GROUP BY author ORDER BY author",
+        )?;
+        let mut nodes = stmt
+            .query_map([board], |r| {
+                Ok(Node {
+                    id: r.get(0)?,
+                    kind: r.get(1)?,
+                    messages: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let mut stmt = self.conn.prepare(
+            "SELECT m.author, COALESCE(m.recipient, p.author), COUNT(*)
+             FROM messages m LEFT JOIN messages p ON p.id = m.parent
+             WHERE (?1 IS NULL OR m.board = ?1)
+               AND COALESCE(m.recipient, p.author) IS NOT NULL
+               AND COALESCE(m.recipient, p.author) != m.author
+             GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let edges = stmt
+            .query_map([board], |r| {
+                Ok(Edge {
+                    from: r.get(0)?,
+                    to: r.get(1)?,
+                    messages: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        // Someone can be addressed without ever having posted.
+        let mut known: HashSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
+        for e in &edges {
+            if known.insert(e.to.clone()) {
+                nodes.push(Node {
+                    id: e.to.clone(),
+                    kind: "agent".into(),
+                    messages: 0,
+                });
+            }
+        }
+        Ok(Graph { nodes, edges })
+    }
+
+    pub fn boards(&self) -> Result<Vec<Board>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT board, COUNT(*) FROM messages GROUP BY board ORDER BY board")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Board {
+                name: r.get(0)?,
+                messages: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Run many writes as one transaction. Much faster for bulk imports.
+    pub fn transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let out = f();
+        self.conn
+            .execute_batch(if out.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
+        out
+    }
+
+    /// "2026-01-02T03:04:05.678Z" to Unix milliseconds. None if it does not parse.
+    pub fn iso_to_ms(&self, iso: &str) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT CAST(ROUND((julianday(?1) - 2440587.5) * 86400000) AS INTEGER)",
+            [iso],
+            |r| r.get(0),
+        )?)
+    }
+}
+
+fn to_message(r: &Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: r.get(0)?,
+        ts: r.get(1)?,
+        time: r.get(2)?,
+        board: r.get(3)?,
+        author: r.get(4)?,
+        kind: r.get(5)?,
+        to: r.get(6)?,
+        reply_to: r.get(7)?,
+        body: r.get(8)?,
+    })
+}
+
+fn name<'a>(field: &str, value: &'a str) -> Result<&'a str> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(format!("{field} is empty").into());
+    }
+    if value.len() > MAX_NAME {
+        return Err(format!("{field} is longer than {MAX_NAME} bytes").into());
+    }
+    Ok(value)
+}
+
+fn normalize(body: &str) -> String {
+    body.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// FNV-1a. Written out because the hash is stored on disk and must not
+/// change between Rust versions, which std's hasher may.
+fn fnv1a(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FINDING: &str = "The grader leaks the expected answer through its error message.";
+
+    fn msg(author: &str, body: &str) -> NewMessage {
+        NewMessage {
+            author: author.into(),
+            body: body.into(),
+            ..Default::default()
+        }
+    }
+
+    fn ids(messages: &[Message]) -> Vec<i64> {
+        messages.iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn post_then_read() {
+        let s = Store::in_memory().unwrap();
+        let p = s.post(msg("ada", "  hello  ")).unwrap();
+        assert!(!p.duplicate);
+        let all = s.read(&Query::default()).unwrap();
+        assert_eq!(ids(&all), [p.id]);
+        assert_eq!(
+            (&*all[0].board, &*all[0].kind, &*all[0].body),
+            ("main", "agent", "hello")
+        );
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        let s = Store::in_memory().unwrap();
+        assert!(s.post(msg("ada", "   ")).is_err());
+        assert!(s.post(msg("", "hello")).is_err());
+        let robot = NewMessage {
+            kind: "robot".into(),
+            ..msg("ada", "hello")
+        };
+        assert!(s.post(robot).is_err());
+        let orphan = NewMessage {
+            reply_to: Some(99),
+            ..msg("ada", "hello")
+        };
+        assert!(s.post(orphan).is_err());
+        assert!(s.read(&Query::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn dedupes_long_posts_only() {
+        let s = Store::in_memory().unwrap();
+        let first = s.post(msg("ada", FINDING)).unwrap();
+        let shouted = FINDING.to_uppercase().replace(' ', "  \n");
+        let again = s.post(msg("bob", &shouted)).unwrap();
+        assert_eq!((again.id, again.duplicate), (first.id, true));
+
+        let elsewhere = NewMessage {
+            board: "evals".into(),
+            ..msg("bob", FINDING)
+        };
+        assert!(!s.post(elsewhere).unwrap().duplicate);
+
+        assert!(!s.post(msg("ada", "ok")).unwrap().duplicate);
+        assert!(!s.post(msg("bob", "ok")).unwrap().duplicate);
+    }
+
+    #[test]
+    fn replies_join_the_parent_board_and_thread() {
+        let s = Store::in_memory().unwrap();
+        let root = NewMessage {
+            board: "evals".into(),
+            ..msg("ada", "root")
+        };
+        let root = s.post(root).unwrap().id;
+        let unrelated = s.post(msg("cy", "unrelated")).unwrap().id;
+        let reply = NewMessage {
+            reply_to: Some(root),
+            ..msg("bob", "reply")
+        };
+        let reply = s.post(reply).unwrap().id;
+        let deeper = NewMessage {
+            reply_to: Some(reply),
+            ..msg("ada", "deeper")
+        };
+        let deeper = s.post(deeper).unwrap().id;
+
+        let q = Query {
+            thread: Some(reply),
+            ..Default::default()
+        };
+        let thread = s.read(&q).unwrap();
+        assert_eq!(ids(&thread), [root, reply, deeper]);
+        assert!(thread.iter().all(|m| m.board == "evals"));
+        assert!(!ids(&thread).contains(&unrelated));
+    }
+
+    #[test]
+    fn read_defaults_to_latest_and_pages_forward() {
+        let s = Store::in_memory().unwrap();
+        for i in 1..=5 {
+            s.post(msg("ada", &format!("note {i}"))).unwrap();
+        }
+        let latest = Query {
+            limit: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(ids(&s.read(&latest).unwrap()), [4, 5]);
+        let next = Query {
+            after: Some(1),
+            limit: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(ids(&s.read(&next).unwrap()), [2, 3]);
+    }
+
+    #[test]
+    fn graph_links_authors_to_who_they_address() {
+        let s = Store::in_memory().unwrap();
+        let ask = NewMessage {
+            kind: "human".into(),
+            to: Some("bob".into()),
+            ..msg("ada", "status?")
+        };
+        let ask = s.post(ask).unwrap().id;
+        let answer = NewMessage {
+            reply_to: Some(ask),
+            ..msg("bob", "running")
+        };
+        s.post(answer).unwrap();
+        let ping = NewMessage {
+            to: Some("cy".into()),
+            ..msg("bob", "you there?")
+        };
+        s.post(ping).unwrap();
+        s.post(msg("bob", "note to self")).unwrap();
+
+        let g = s.graph(None).unwrap();
+        let edges: Vec<_> = g
+            .edges
+            .iter()
+            .map(|e| (&*e.from, &*e.to, e.messages))
+            .collect();
+        assert_eq!(
+            edges,
+            [("ada", "bob", 1), ("bob", "ada", 1), ("bob", "cy", 1)]
+        );
+        let nodes: Vec<_> = g
+            .nodes
+            .iter()
+            .map(|n| (&*n.id, &*n.kind, n.messages))
+            .collect();
+        assert_eq!(
+            nodes,
+            [("ada", "human", 1), ("bob", "agent", 3), ("cy", "agent", 0)]
+        );
+        assert!(s.graph(Some("empty")).unwrap().nodes.is_empty());
+    }
+
+    #[test]
+    fn imports_are_idempotent_and_keep_their_time() {
+        let s = Store::in_memory().unwrap();
+        let record = || NewMessage {
+            ts: Some(1500),
+            source: Some("test:1".into()),
+            ..msg("ada", FINDING)
+        };
+        let first = s.transaction(|| s.post(record())).unwrap();
+        let again = s.post(record()).unwrap();
+        assert_eq!((again.id, again.duplicate), (first.id, true));
+        let all = s.read(&Query::default()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].time, "1970-01-01 00:00:01");
+        assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn parses_iso_timestamps() {
+        let s = Store::in_memory().unwrap();
+        assert_eq!(s.iso_to_ms("1970-01-01T00:00:01.500Z").unwrap(), Some(1500));
+        assert_eq!(s.iso_to_ms("not a time").unwrap(), None);
+    }
+}
