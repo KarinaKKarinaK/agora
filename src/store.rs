@@ -100,6 +100,8 @@ pub struct Query {
     /// Only messages whose text contains this, oldest first: who said it
     /// first, then who repeated it. Case is ignored.
     pub said: Option<String>,
+    /// Only messages at or after this time, in milliseconds since 1970.
+    pub since: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -274,6 +276,7 @@ impl Store {
                  AND id > ?3
                  AND (?4 IS NULL OR id IN (SELECT id FROM thread))
                  AND (?7 IS NULL OR instr(lower(body), lower(?7)) > 0)
+                 AND (?8 IS NULL OR ts >= ?8)
                  AND (?6 = 0 OR (kind = 'agent'
                    AND recipient IN (SELECT author FROM messages WHERE kind = 'human')
                    AND NOT EXISTS (
@@ -294,7 +297,8 @@ impl Store {
                 q.thread,
                 limit,
                 q.waiting,
-                q.said
+                q.said,
+                q.since
             ],
             to_message,
         )?;

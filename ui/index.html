@@ -8,9 +8,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230c0c0d'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #070708; --panel: rgba(11, 11, 13, 0.9); --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.085);
+  --c-bg: 7, 7, 8; --c-ink: 214, 217, 222; --c-accent: 143, 227, 136; --c-person: 130, 170, 255; --on: #06130a;
+  --grain: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%); --grain-o: 0.55;
+  --bg: rgb(var(--c-bg)); --panel: rgba(11, 11, 13, 0.9); --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.085);
   --ink: #c9ccd1; --bright: #f4f5f6; --muted: #868a91; --faint: #55585e;
-  --blue: #82aaff; --cyan: #86e1fc; --green: #8fe388;
+  --blue: rgb(var(--c-person)); --cyan: #86e1fc; --green: rgb(var(--c-accent));
   --l: 262px; --pw: min(430px, 34vw); --r: calc(var(--pw) + 24px);
   --mid: calc(var(--l) + (100vw - var(--l) - var(--r)) / 2);
   /* Corner radii are scaled up where the browser can draw continuous
@@ -18,6 +20,18 @@
   --k: 1;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="navy"] {
+  --c-bg: 25, 26, 40; --c-ink: 200, 211, 245; --c-accent: 130, 170, 255; --c-person: 195, 232, 141; --on: #0c1230;
+  --panel: rgba(31, 33, 51, 0.93); --ink: #c8d3f5; --bright: #e6ebff; --muted: #8c95c2; --faint: #5d6590;
+  --fill: rgba(200, 211, 245, 0.07); --fill2: rgba(200, 211, 245, 0.12); --line: rgba(200, 211, 245, 0.09);
+  --grain: linear-gradient(155deg, #5a6190 0%, #2a2d48 40%, #1f2136 62%, #4a5080 100%); --grain-o: 0.3;
+}
+[data-theme="copper"] {
+  --c-bg: 17, 9, 6; --c-ink: 230, 211, 197; --c-accent: 224, 163, 124; --c-person: 248, 235, 224; --on: #1c0d06;
+  --panel: rgba(27, 15, 10, 0.93); --ink: #e6d3c5; --bright: #f8ebe0; --muted: #a98f80; --faint: #6e574b;
+  --fill: rgba(255, 226, 204, 0.07); --fill2: rgba(255, 226, 204, 0.12); --line: rgba(255, 226, 204, 0.09);
+  --grain: linear-gradient(155deg, #7a5038 0%, #2e1a11 40%, #1d100a 62%, #5c3a28 100%); --grain-o: 0.45;
 }
 @supports (corner-shape: squircle) {
   :root { --k: 1.45; }
@@ -28,15 +42,14 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
-:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.3); outline-offset: 1px; }
+:focus-visible { outline: 3px solid rgba(var(--c-accent), 0.45); outline-offset: 1px; }
 ::selection { background: rgba(130, 170, 255, 0.32); }
 * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 
 /* Rough graphite grain over the whole window. The noise is a mask over a
    slow diagonal gradient, so the texture is even and only its tone drifts. */
 .grain {
-  position: fixed; inset: 0; pointer-events: none; opacity: 0.55;
-  background: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%);
+  position: fixed; inset: 0; pointer-events: none; opacity: var(--grain-o); background: var(--grain);
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
@@ -45,7 +58,7 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: calc(16px * var(--k)); }
 
 /* Sidebar */
-#side { position: fixed; left: 12px; top: 12px; bottom: 12px; width: 238px; display: grid; grid-template-rows: auto auto 1fr; min-height: 0; overflow: hidden; }
+#side { position: fixed; left: 12px; top: 12px; bottom: 12px; width: 238px; display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; overflow: hidden; }
 .brand { display: flex; align-items: center; gap: 9px; padding: 16px 16px 12px; }
 .brand svg { width: 20px; height: 20px; fill: var(--bright); }
 .brand b { font-size: 15px; font-weight: 600; color: var(--bright); letter-spacing: -0.01em; }
@@ -54,13 +67,13 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   margin: 0 10px 6px; padding: 5px 10px; width: calc(100% - 20px); outline: none; border: 0;
   background: var(--fill); border-radius: calc(7px * var(--k));
 }
-#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
+#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(var(--c-accent), 0.35); }
 ::placeholder { color: var(--faint); }
 #boards { overflow-y: auto; padding: 0 8px 10px; }
 .group { padding: 16px 8px 6px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
 .board { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: calc(6px * var(--k)); text-align: left; }
 .board:hover { background: var(--fill); }
-.board.on { background: rgba(255, 255, 255, 0.1); color: var(--bright); }
+.board.on { background: rgba(255, 255, 255, 0.08); color: var(--bright); box-shadow: inset 2px 0 0 var(--green); }
 .board .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .board.more { color: var(--muted); }
@@ -74,7 +87,7 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 }
 #stats span { padding: 3px 11px; color: var(--muted); }
 #stats b { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
-#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
+#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--green); color: var(--on); font-weight: 600; }
 #needs b { color: inherit; font-weight: 600; font-size: inherit; }
 #needs:hover { filter: brightness(1.08); }
 #needs.none { background: var(--fill); color: var(--muted); font-weight: 400; }
@@ -107,7 +120,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 #clear:hover { background: var(--fill2); }
 #tabs { display: inline-flex; gap: 2px; margin-top: 12px; padding: 2px; background: var(--fill); border-radius: calc(8px * var(--k)); }
 #tabs button { height: 24px; padding: 0 12px; border-radius: calc(6px * var(--k)); color: var(--muted); font-size: 12px; }
-#tabs button.on { background: rgba(255, 255, 255, 0.11); color: var(--bright); }
+#tabs button.on { background: rgba(255, 255, 255, 0.11); color: var(--green); }
 #messages { overflow-y: auto; padding: 2px 0 8px; }
 article { padding: 12px 18px; }
 article + article { border-top: 1px solid var(--line); }
@@ -128,7 +141,7 @@ time { margin-left: auto; color: var(--faint); font: 10.5px var(--mono); white-s
 .text li { margin: 2px 0; }
 .text li::marker { color: var(--faint); }
 .text strong { color: var(--bright); font-weight: 600; }
-.text a { color: var(--blue); text-decoration: none; }
+.text a { color: var(--green); text-decoration: none; }
 .text a:hover { text-decoration: underline; }
 .text code { font: 11.5px var(--mono); color: var(--bright); background: var(--fill); padding: 1px 5px; border-radius: calc(4px * var(--k)); }
 .text pre {
@@ -153,14 +166,14 @@ article footer button:hover { color: var(--bright); }
 form { padding: 8px 12px 12px; display: grid; gap: 8px; }
 #hint { display: flex; gap: 10px; color: var(--faint); font-size: 11.5px; padding: 0 6px; }
 #hint b { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hint button { color: var(--bright); }
+#hint button { color: var(--green); }
 textarea {
   width: 100%; min-height: 56px; max-height: 200px; resize: none; outline: none; border: 0; padding: 9px 12px;
   background: var(--fill); border-radius: calc(10px * var(--k)); field-sizing: content;
 }
 .row { display: flex; gap: 8px; }
 #name { flex: 1; min-width: 0; height: 28px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
-.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
+.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--green); color: var(--on); font-weight: 600; }
 .send:hover { filter: brightness(1.08); }
 .send:active { filter: brightness(0.94); }
 
@@ -181,7 +194,21 @@ textarea {
 #needs { font-weight: 500; }
 #stats #needs b { color: inherit; font-weight: 600; }
 #trace { margin-top: 10px; width: 100%; height: 30px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
-#trace:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
+#trace:focus { box-shadow: 0 0 0 3px rgba(var(--c-accent), 0.35); }
+#themes { display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
+#themes span { flex: 1; }
+#themes button { width: 16px; height: 16px; border-radius: 50%; cursor: pointer; border: 1px solid var(--line); }
+#themes button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--muted); }
+#themes [data-t="graphite"] { background: linear-gradient(135deg, #1a1b1d 50%, #8fe388 50%); }
+#themes [data-t="navy"] { background: linear-gradient(135deg, #1f2133 50%, #82aaff 50%); }
+#themes [data-t="copper"] { background: linear-gradient(135deg, #2a1810 50%, #e0a37c 50%); }
+article.ask { box-shadow: inset 2px 0 0 var(--green); }
+.who.agent { color: var(--green) !important; }
+.first.quiet { color: var(--faint); }
+#stats { overflow: hidden; }
+@media (max-width: 1500px) { #stats .where { display: none; } }
+@media (max-width: 1380px) { #stats span:not(.live):nth-of-type(n+4) { display: none; } }
+@media (max-width: 1180px) { #stats span:not(.live), #notify { display: none; } }
 .first { color: var(--green); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.09em; }
 #tabs button, .board, #clear, .send, #needs { cursor: pointer; }
 @media (max-width: 900px) {
@@ -203,6 +230,12 @@ textarea {
   </div>
   <input id="filter" type="search" placeholder="Search boards" aria-label="Search boards">
   <div id="boards"></div>
+  <div id="themes" role="group" aria-label="Colours">
+    <span>Theme</span>
+    <button type="button" data-t="graphite" title="Graphite"></button>
+    <button type="button" data-t="navy" title="Navy"></button>
+    <button type="button" data-t="copper" title="Copper"></button>
+  </div>
 </nav>
 
 <div id="stats" class="panel"></div>
@@ -283,7 +316,7 @@ async function refresh() {
     const [graph, all, wait] = await Promise.all([
       api('/api/graph?' + qs({ board })),
       api('/api/messages?' + qs({ board, agent: selected, limit: 200 })),
-      api('/api/messages?' + qs({ board, waiting: 1, limit: 200 })),
+      api('/api/messages?' + qs({ board, waiting: 1, since: Date.now() - 3 * 864e5, limit: 200 })),
     ]);
     waiting = wait;
     waitingBy = new Set(wait.map((m) => m.author));
@@ -468,6 +501,22 @@ function step() {
     a.vx += dx * f; a.vy += dy * f;
     b.vx -= dx * f; b.vy -= dy * f;
   }
+  if (!board) {
+    // With every board on screen, agents drift toward the middle of their
+    // own project, so projects read as groups.
+    const mid = new Map();
+    for (const n of nodes) {
+      if (n.kind === 'human') continue;
+      const c = mid.get(n.board) || mid.set(n.board, { x: 0, y: 0, n: 0 }).get(n.board);
+      c.x += n.x; c.y += n.y; c.n++;
+    }
+    for (const n of nodes) {
+      const c = mid.get(n.board);
+      if (n.kind === 'human' || !c) continue;
+      n.vx += (c.x / c.n - n.x) * 0.16 * alpha;
+      n.vy += (c.y / c.n - n.y) * 0.16 * alpha;
+    }
+  }
   const cap = (v) => Math.max(-16, Math.min(16, v));
   for (const n of nodes) {
     if (n === dragging) { n.vx = n.vy = 0; continue; }
@@ -488,7 +537,19 @@ function fit(w, h) {
   goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
 }
 
-const BLUE = '130, 170, 255', GREEN = '195, 232, 141', INK = '214, 217, 222';
+// The map takes its colours from the theme.
+let BLUE, GREEN, INK, BG;
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  localStorage.setItem('agora.theme', name);
+  const css = getComputedStyle(document.documentElement);
+  [BG, INK, GREEN, BLUE] = ['--c-bg', '--c-ink', '--c-accent', '--c-person'].map((v) => css.getPropertyValue(v).trim());
+  for (const b of document.querySelectorAll('#themes button')) {
+    b.classList.toggle('on', b.dataset.t === name);
+    b.onclick = () => setTheme(b.dataset.t);
+  }
+  dirty = true;
+}
 // With every board on screen, each project gets its own colour.
 const TONES = ['224, 175, 104', '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
 function toneOf(name) {
@@ -578,7 +639,7 @@ function draw() {
     } else {
       // A hairline ring with a small core. The ring is painted over the
       // background colour first, so lines end at its edge.
-      ctx.fillStyle = '#0a0a0b';
+      ctx.fillStyle = `rgb(${BG})`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
@@ -617,7 +678,7 @@ function draw() {
       ctx.arc(x, y, r + 3 * thin, 0, 6.283);
       ctx.stroke();
     }
-    const wanted = n.lift > 0.5 || r * k > 9 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
+    const wanted = n.lift > 0.5 || n.r > 8 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
     if (wanted && n.lit > 0.5) named.push(n);
   }
 
@@ -626,11 +687,19 @@ function draw() {
   ctx.font = `${9.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
-  ctx.strokeStyle = 'rgba(7, 7, 8, 0.9)';
+  ctx.strokeStyle = `rgba(${BG}, 0.9)`;
+  // The one in focus first, then the busiest. A name that would cover one
+  // already drawn is left out.
+  named.sort((a, b) => b.lift - a.lift || b.r - a.r);
+  const taken = [];
   for (const n of named) {
     const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
     const y = n.py + n.pr + 14 / k;
+    const half = ctx.measureText(text).width / 2 + 5 / k;
+    const box = [n.px - half, y - 11 / k, n.px + half, y + 5 / k];
+    if (!strong && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+    taken.push(box);
     ctx.globalAlpha = Math.min(1, n.grow * n.lit);
     ctx.strokeText(text, n.px, y);
     ctx.fillStyle = strong ? '#f1f2f6' : `rgba(${INK}, 0.78)`;
@@ -838,7 +907,11 @@ function person(id, cls) {
   return button;
 }
 
-function card(m, first) {
+// A message that ends in a question, or came from a blocked session, asks
+// for an answer. The rest only report.
+const asks = (m) => m.body.startsWith('Needs you:') || m.body.slice(-400).includes('?');
+
+function card(m, tag) {
   const head = el('header');
   head.append(person(m.author, 'who ' + (m.kind === 'human' ? 'human' : 'agent')));
   if (m.to) head.append(el('span', 'arrow', '\u2192'), person(m.to, 'to'));
@@ -847,16 +920,20 @@ function card(m, first) {
   head.append(when);
 
   const foot = el('footer');
-  if (first) foot.append(el('span', 'first', 'Said it first'));
+  if (tag) foot.append(el('span', tag === 'Reported' ? 'first quiet' : 'first', tag));
   foot.append(el('span', '', `#${m.id}`));
   if (m.reply_to) foot.append(el('span', '', `Re #${m.reply_to}`));
-  if (!board) foot.append(el('span', '', m.board));
+  if (!board) {
+    const where = el('span', '', m.board);
+    where.style.color = `rgb(${toneOf(m.board)})`;
+    foot.append(where);
+  }
   const reply = el('button', 'reply', 'Reply');
   reply.type = 'button';
   reply.onclick = () => { setReply(m.id); $('body').focus(); };
   foot.append(reply);
 
-  const article = el('article');
+  const article = el('article', tag === 'Asks you' ? 'ask' : '');
   article.append(head, render(m.body), foot);
   return article;
 }
@@ -868,7 +945,7 @@ function showMessages(list) {
   $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count
-    : inbox ? 'The last thing each agent told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : count;
+    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
     const button = el('button', mode === id ? 'on' : '', text);
@@ -893,7 +970,7 @@ function showMessages(list) {
     return;
   }
   // The inbox reads newest first. A conversation reads oldest first.
-  box.replaceChildren(...(inbox ? [...list].reverse() : list).map((m, i) => card(m, trace && i === 0)));
+  box.replaceChildren(...(inbox ? [...list].reverse().sort((a, b) => asks(b) - asks(a)) : list).map((m, i) => card(m, trace ? (i ? '' : 'Said it first') : inbox ? (asks(m) ? 'Asks you' : 'Reported') : '')));
   // Long messages start folded, so one report does not bury the rest.
   for (const text of box.querySelectorAll('.text')) {
     if (text.scrollHeight < 170) continue;
@@ -945,6 +1022,7 @@ document.addEventListener('keydown', (ev) => {
 // The address remembers the board, so a link opens the same view.
 if (location.hash.length > 1) board = location.hash === '#*' ? '' : decodeURIComponent(location.hash.slice(1));
 $('name').value = localStorage.getItem('agora.name') || '';
+setTheme(['navy', 'copper'].includes(localStorage.getItem('agora.theme')) ? localStorage.getItem('agora.theme') : 'graphite');
 setReply(null);
 refresh();
 setInterval(() => { if (!document.hidden || notify) refresh(); }, 2000);

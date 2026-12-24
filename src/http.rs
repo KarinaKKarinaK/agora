@@ -122,6 +122,7 @@ fn parse_query(query: &str) -> Result<Query> {
             "agent" => q.agent = Some(value.into_owned()),
             "thread" => q.thread = Some(value.parse()?),
             "after" => q.after = Some(value.parse()?),
+            "since" => q.since = Some(value.parse()?),
             "limit" => q.limit = Some(value.parse()?),
             "waiting" => q.waiting = value == "1" || value == "true",
             _ => {}

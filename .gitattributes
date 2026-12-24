@@ -1,0 +1,2 @@
+# The page is one embedded file. Keep it out of the language bar.
+ui/*.html linguist-detectable=false

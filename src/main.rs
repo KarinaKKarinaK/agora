@@ -107,6 +107,8 @@ enum Cmd {
     },
     /// Print what earlier sessions in this folder concluded. Claude Code runs this, not you
     Brief,
+    /// Put a session that stopped to ask you something on the board. Claude Code runs this, not you
+    Hook,
     /// Speak MCP on stdin and stdout. Agents start this, not you
     Mcp {
         /// The name this agent posts under [default: a new name for each session]
@@ -130,6 +132,7 @@ fn run() -> Result<()> {
             memory,
         }) => connect(custom_db, author, memory, tools)?,
         Some(Cmd::Brief) => brief(&store)?,
+        Some(Cmd::Hook) => hook(&store)?,
         Some(Cmd::Open { port, no_watch }) => serve(&db, port, true, !no_watch)?,
         Some(Cmd::Serve { port, no_watch }) => serve(&db, port, false, !no_watch)?,
         Some(Cmd::Import { path }) => {
@@ -184,6 +187,8 @@ fn run() -> Result<()> {
                 limit: Some(limit),
                 waiting,
                 said: None,
+                // Something left unanswered for days is no longer waiting.
+                since: waiting.then(|| now_ms() - 3 * 86_400_000),
             })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&messages)?);
@@ -403,7 +408,7 @@ fn connect(
     }
     println!();
     if memory {
-        add_brief_hook(&exe)?;
+        add_hooks(&exe)?;
         println!();
     }
     if connected > 0 {
@@ -474,7 +479,7 @@ fn via_json(folder: &Path, file: &str, exe: &Path, args: &[String]) -> Result<Op
 
 /// Make Claude Code run `agora brief` when a session starts. What it prints
 /// becomes part of what the new session knows.
-fn add_brief_hook(exe: &Path) -> Result<()> {
+fn add_hooks(exe: &Path) -> Result<()> {
     let path = home().join(".claude").join("settings.json");
     let mut settings: serde_json::Value = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
@@ -488,22 +493,32 @@ fn add_brief_hook(exe: &Path) -> Result<()> {
     if !settings.is_object() {
         return Err(format!("{} is not a JSON object. Left untouched.", path.display()).into());
     }
-    let starts = &mut settings["hooks"]["SessionStart"];
-    if starts.is_null() {
-        *starts = serde_json::json!([]);
+    let mut added = false;
+    for (event, arg) in [("SessionStart", "brief"), ("Notification", "hook")] {
+        let list = &mut settings["hooks"][event];
+        if list.is_null() {
+            *list = serde_json::json!([]);
+        }
+        let Some(list) = list.as_array_mut() else {
+            return Err(
+                format!("hooks.{event} in settings.json is not a list. Left untouched.").into(),
+            );
+        };
+        let ours = format!(" {arg}");
+        if list.iter().any(|hook| {
+            let hook = hook.to_string();
+            hook.contains("agora") && hook.contains(&ours)
+        }) {
+            continue;
+        }
+        let command = format!("\"{}\" {arg}", exe.display());
+        list.push(serde_json::json!({ "hooks": [{ "type": "command", "command": command }] }));
+        added = true;
     }
-    let Some(starts) = starts.as_array_mut() else {
-        return Err("hooks.SessionStart in settings.json is not a list. Left untouched.".into());
-    };
-    if starts
-        .iter()
-        .any(|hook| hook.to_string().contains("agora") && hook.to_string().contains(" brief"))
-    {
+    if !added {
         println!("Memory was already on.");
         return Ok(());
     }
-    let command = format!("\"{}\" brief", exe.display());
-    starts.push(serde_json::json!({ "hooks": [{ "type": "command", "command": command }] }));
     if path.exists() {
         std::fs::copy(&path, path.with_extension("json.before-agora"))?;
     }
@@ -511,10 +526,48 @@ fn add_brief_hook(exe: &Path) -> Result<()> {
     println!(
         "Memory is on: each new session starts with notes from earlier ones in the same folder."
     );
+    println!("A session that stops to ask for permission now shows up as waiting on the board.");
     println!(
         "  Changed {} (the old version is kept next to it).",
         path.display()
     );
+    Ok(())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Claude Code calls this with a JSON note on stdin when a session needs the
+/// person: a permission prompt, or a question it has been idle on.
+fn hook(store: &Store) -> Result<()> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+    let note: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let (Some(session), Some(message)) = (note["session_id"].as_str(), note["message"].as_str())
+    else {
+        return Ok(());
+    };
+    let cwd = match note["cwd"].as_str() {
+        Some(cwd) => std::path::PathBuf::from(cwd),
+        None => std::env::current_dir()?,
+    };
+    let Some(project) = cwd.file_name() else {
+        return Ok(());
+    };
+    store.post(NewMessage {
+        board: format!("claude-code/{}", project.to_string_lossy()),
+        author: format!("claude-{}", session.chars().take(8).collect::<String>()),
+        kind: "agent".into(),
+        to: Some("human".into()),
+        reply_to: None,
+        body: format!("Needs you: {message}"),
+        ts: None,
+        // A key of its own, so the same prompt twice is stored twice.
+        source: Some(format!("hook:{session}:{}", now_ms())),
+    })?;
     Ok(())
 }
 
