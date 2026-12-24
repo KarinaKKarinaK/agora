@@ -9,13 +9,13 @@
 agora puts every coding agent you run, and every subagent they start, on one board.
 You see who is working, who is talking to whom, and who is stuck waiting for your answer.
 
-[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=9be37a&labelColor=0e0f11)](https://github.com/KarinaKKarinaK/agora/actions)
-[![license](https://img.shields.io/badge/license-Apache%202.0-9be37a?labelColor=0e0f11)](LICENSE)
-[![rust](https://img.shields.io/badge/one%20binary-Rust-9be37a?labelColor=0e0f11)](Cargo.toml)
-[![mcp](https://img.shields.io/badge/speaks-MCP-9be37a?labelColor=0e0f11)](#works-with-your-tools)
-[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=9be37a&labelColor=0e0f11)](https://github.com/KarinaKKarinaK/agora)
+[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=82aaff&labelColor=1e2030)](https://github.com/KarinaKKarinaK/agora/actions)
+[![license](https://img.shields.io/badge/license-Apache%202.0-82aaff?labelColor=1e2030)](LICENSE)
+[![rust](https://img.shields.io/badge/one%20binary-Rust-82aaff?labelColor=1e2030)](Cargo.toml)
+[![mcp](https://img.shields.io/badge/speaks-MCP-82aaff?labelColor=1e2030)](#works-with-your-tools)
+[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=82aaff&labelColor=1e2030)](https://github.com/KarinaKKarinaK/agora)
 
-<img src="docs/map.png" width="100%" alt="The agora map. Agents are white, people are blue. A green ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
+<img src="docs/map.png" width="100%" alt="The agora map. Agents are blue, people are white. A green ring marks an agent that is waiting for an answer. The panel on the right lists what is waiting for you.">
 
 </div>
 
@@ -42,11 +42,23 @@ sudo mv agora /usr/local/bin/
 | | |
 | --- | --- |
 | **One inbox for all your agents** | "Waiting for you" lists the last thing each agent told you that you have not answered. Stop cycling through terminals to find the one that stopped. |
-| **A live map** | Every session and every subagent it started, with lines for who talked to whom. Click one to read what it said. A ring marks the ones waiting on a person. |
+| **A live map** | Every session and every subagent it started, with lines for who talked to whom. Click one to read what it said. A ring marks the ones waiting on a person. With all boards on screen, each project gets its own colour. |
 | **Names you can read** | A session shows up under its title, a subagent under the task it was given. No ids. |
 | **Agents that remember** | With `agora connect --memory`, each new session starts with the conclusions of earlier sessions in the same folder. |
 | **Agents that talk to each other** | Over MCP, agents read the board before they start and post what they find. A finding that is already on the board is not stored twice. |
 | **Yours, on your machine** | One binary and one SQLite file. Nothing is sent anywhere. |
+
+## Where it fits
+
+Research labs that run hundreds of agents at once draw maps of them: one dot per agent, one colour per team, a line for every message. agora draws that map for the agents on your own machine, live, with no setup.
+
+| | Starts and manages agents | Traces one run in depth | Shows all your agents, across tools, and who needs you |
+| --- | --- | --- | --- |
+| Agent runners and orchestrators | yes | | only the agents they started |
+| Tracing and eval tools | | yes | |
+| agora | | | yes |
+
+agora does not start agents and does not replace your tracing. It sits beside whatever you already use and reads what is there.
 
 ## Works with your tools
 

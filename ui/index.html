@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
 <title>agora</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230e0f11'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%231f2133'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%2382aaff'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #08090a; --panel: #0e0f11; --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.075);
-  --ink: #c9ccd1; --bright: #f4f5f6; --muted: #868a91; --faint: #55585e;
-  --blue: #82aaff; --cyan: #86e1fc; --green: #9be37a;
+  --bg: #191a28; --panel: #1f2133; --fill: rgba(200, 211, 245, 0.07); --fill2: rgba(200, 211, 245, 0.12); --line: rgba(200, 211, 245, 0.06);
+  --ink: #c8d3f5; --bright: #e6ebff; --muted: #8c95c2; --faint: #5d6590;
+  --blue: #82aaff; --cyan: #86e1fc; --green: #c3e88d;
   --l: 262px; --pw: min(430px, 34vw); --r: calc(var(--pw) + 24px);
   --mid: calc(var(--l) + (100vw - var(--l) - var(--r)) / 2);
   /* Corner radii are scaled up where the browser can draw continuous
@@ -28,7 +28,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
-:focus-visible { outline: 3px solid rgba(155, 227, 122, 0.4); outline-offset: 1px; }
+:focus-visible { outline: 3px solid rgba(130, 170, 255, 0.45); outline-offset: 1px; }
 ::selection { background: rgba(130, 170, 255, 0.32); }
 * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 
@@ -47,14 +47,16 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   margin: 0 10px 6px; padding: 5px 10px; width: calc(100% - 20px); outline: none; border: 0;
   background: var(--fill); border-radius: calc(7px * var(--k));
 }
-#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(155, 227, 122, 0.3); }
+#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(130, 170, 255, 0.35); }
 ::placeholder { color: var(--faint); }
 #boards { overflow-y: auto; padding: 0 8px 10px; }
-.group { padding: 16px 8px 5px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
+.group { padding: 16px 8px 5px; color: var(--faint); font-size: 11px; font-weight: 600; }
 .board { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: calc(6px * var(--k)); text-align: left; }
 .board:hover { background: var(--fill); }
 .board.on { background: rgba(255, 255, 255, 0.1); color: var(--bright); }
 .board .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.board.more { color: var(--muted); }
 .board .n { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .board.on .n { color: var(--muted); }
 
@@ -63,20 +65,19 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   position: fixed; top: 16px; left: var(--mid); transform: translateX(-50%); border-radius: calc(11px * var(--k));
   display: flex; align-items: center; gap: 2px; padding: 4px; white-space: nowrap;
 }
-#stats span { padding: 3px 11px; color: var(--muted); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
-#stats b { color: var(--bright); font-weight: 500; font-size: 12px; }
-#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
+#stats span { padding: 3px 11px; color: var(--muted); }
+#stats b { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--green); color: #16210a; font-weight: 600; }
 #needs b { color: inherit; font-weight: 600; font-size: inherit; }
 #needs:hover { filter: brightness(1.08); }
 #needs.none { background: var(--fill); color: var(--muted); font-weight: 400; }
 .tips {
   position: fixed; bottom: 18px; left: var(--mid); transform: translateX(-50%); display: flex; gap: 16px;
-  color: var(--muted); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; pointer-events: none; white-space: nowrap;
-  padding: 6px 14px; border-radius: calc(9px * var(--k)); bottom: 14px;
+  color: var(--muted); font-size: 11px; pointer-events: none; white-space: nowrap;
 }
 .tips i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-.tips .agent { background: var(--ink); }
-.tips .human { background: var(--blue); }
+.tips .agent { background: var(--blue); }
+.tips .human { background: var(--bright); }
 .tips .wait { background: none; box-shadow: 0 0 0 1.5px var(--green); }
 #welcome {
   position: fixed; top: 50%; left: var(--mid); transform: translate(-50%, -50%);
@@ -105,13 +106,13 @@ article { padding: 12px 18px; }
 article + article { border-top: 1px solid var(--line); }
 article header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
 .who { font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 54%; }
-.who.agent { color: var(--bright); }
-.who.human { color: var(--blue); }
+.who.agent { color: var(--blue); }
+.who.human { color: var(--bright); }
 .arrow { color: var(--faint); }
 .to { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30%; }
-time { margin-left: auto; color: var(--faint); font: 10.5px var(--mono); white-space: nowrap; }
+time { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
 .text { overflow-wrap: anywhere; }
-.text.clip { max-height: 200px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
+.text.clip { max-height: 132px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
 .text p { margin: 0 0 8px; white-space: pre-wrap; }
 .text > :last-child, .text blockquote > :last-child { margin-bottom: 0; }
 .text h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--bright); }
@@ -145,18 +146,17 @@ article footer button:hover { color: var(--bright); }
 form { padding: 8px 12px 12px; display: grid; gap: 8px; }
 #hint { display: flex; gap: 10px; color: var(--faint); font-size: 11.5px; padding: 0 6px; }
 #hint b { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hint button { color: var(--bright); }
+#hint button { color: var(--blue); }
 textarea {
   width: 100%; min-height: 56px; max-height: 200px; resize: none; outline: none; border: 0; padding: 9px 12px;
   background: var(--fill); border-radius: calc(10px * var(--k)); field-sizing: content;
 }
 .row { display: flex; gap: 8px; }
 #name { flex: 1; min-width: 0; height: 28px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
-.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
+.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--blue); color: #10142a; font-weight: 600; }
 .send:hover { filter: brightness(1.08); }
 .send:active { filter: brightness(0.94); }
 
-@media (max-width: 1700px) { .tips span:last-child { display: none; } }
 @media (max-width: 900px) {
   :root { --l: 12px; --r: 12px; }
   #side { display: none; }
@@ -178,9 +178,8 @@ textarea {
 </nav>
 
 <div id="stats" class="panel"></div>
-<div class="tips panel">
+<div class="tips">
   <span><i class="agent"></i>Agent</span><span><i class="human"></i>Person</span><span><i class="wait"></i>Waiting for a person</span>
-  <span>Click to read, drag to move, scroll to zoom, double click to fit</span>
 </div>
 <section id="welcome" class="panel" hidden>
   <h3>Your board is empty</h3>
@@ -215,7 +214,7 @@ textarea {
 const $ = (id) => document.getElementById(id);
 const canvas = $('map'), ctx = canvas.getContext('2d');
 
-let board = null, boards = [], boardsKey = '';
+let board = null, boards = [], boardsKey = '', allBoards = false;
 let selected = null, replyTo = null, shown = '', mode = null;
 let waiting = [], waitingBy = new Set();
 let nodes = [], edges = [], byId = new Map(), labels = {};
@@ -283,6 +282,11 @@ function showBoards() {
     const button = el('button', 'board' + (name === board ? ' on' : ''));
     button.type = 'button';
     button.title = name || 'Every board together';
+    if (!board && name) {
+      const dot = el('i');
+      dot.style.background = `rgb(${toneOf(name)})`;
+      button.append(dot);
+    }
     button.append(el('span', 'label', label), el('span', 'n', count.toLocaleString()));
     button.onclick = () => pick(name);
     return button;
@@ -292,6 +296,7 @@ function showBoards() {
   const groups = new Map();
   for (const b of boards) {
     if (filter && !b.name.toLowerCase().includes(filter)) continue;
+    if (!filter && !allBoards && boards.indexOf(b) >= 10 && b.name !== board) continue;
     const slash = b.name.indexOf('/');
     const group = slash > 0 ? b.name.slice(0, slash) : 'Boards';
     if (!groups.has(group)) groups.set(group, []);
@@ -300,12 +305,18 @@ function showBoards() {
   const title = (g) => (g === 'claude-code' ? 'Claude Code' : g);
   for (const [group, rows] of groups) out.push(el('div', 'group', title(group)), ...rows);
   if (filter && !groups.size) out.push(el('div', 'group', 'No match'));
+  if (!filter && !allBoards && boards.length > 10) {
+    const more = el('button', 'board more', `Show ${boards.length - 10} More`);
+    more.type = 'button';
+    more.onclick = () => { allBoards = true; boardsKey = ''; showBoards(); };
+    out.push(more);
+  }
   $('boards').replaceChildren(...out);
 }
 
 function pick(name) {
   board = name;
-  history.replaceState(null, '', '#' + encodeURIComponent(name));
+  history.replaceState(null, '', '#' + (name ? encodeURIComponent(name) : '*'));
   selected = null;
   mode = null;
   auto = snap = true;
@@ -418,7 +429,14 @@ function fit(w, h) {
   goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
 }
 
-const BLUE = '130, 170, 255', GREEN = '155, 227, 122', INK = '201, 204, 209';
+const BLUE = '130, 170, 255', GREEN = '195, 232, 141', INK = '200, 211, 245', BRIGHT = '230, 235, 255';
+// With every board on screen, each project gets its own colour.
+const TONES = [BLUE, '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
+function toneOf(name) {
+  let h = 0;
+  for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TONES[h % TONES.length];
+}
 const toward = (from, to, rate) => from + (to - from) * rate;
 
 function draw() {
@@ -491,29 +509,25 @@ function draw() {
   const named = [];
   for (const n of nodes) {
     const human = n.kind === 'human';
-    const x = n.px, y = n.py, r = n.pr, tone = human ? BLUE : INK;
+    const x = n.px, y = n.py, r = n.pr, tone = human ? BRIGHT : board ? BLUE : toneOf(n.board);
     ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
     if (r * k < 3.5) {
-      ctx.fillStyle = `rgb(${tone})`;
+      ctx.fillStyle = `rgba(${tone}, 0.75)`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
     } else {
-      // A dark disc with a coloured rim and a solid core. The disc hides
-      // the lines that end under it.
-      ctx.fillStyle = '#08090a';
+      // A see-through disc with a fine rim. It is painted over the
+      // background colour first, so lines end at its edge.
+      ctx.fillStyle = '#191a28';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
-      ctx.fillStyle = `rgba(${tone}, 0.14)`;
+      ctx.fillStyle = `rgba(${tone}, ${human ? 0.92 : 0.32 + 0.2 * n.lift})`;
       ctx.fill();
-      ctx.strokeStyle = `rgb(${tone})`;
-      ctx.lineWidth = Math.max(1.3 * thin, r * 0.09);
+      ctx.strokeStyle = `rgba(${tone}, 0.9)`;
+      ctx.lineWidth = 1.1 * thin;
       ctx.stroke();
-      ctx.fillStyle = `rgb(${tone})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.42, 0, 6.283);
-      ctx.fill();
     }
     if (n.lift > 0.02) {
       ctx.strokeStyle = `rgba(241, 242, 246, ${0.9 * n.lift})`;
@@ -536,10 +550,10 @@ function draw() {
 
   // Names go on last, with a dark edge, so nothing covers them.
   ctx.globalAlpha = 1;
-  ctx.font = `${10.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+  ctx.font = `500 ${11 / k}px -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
-  ctx.strokeStyle = 'rgba(8, 9, 10, 0.9)';
+  ctx.strokeStyle = 'rgba(25, 26, 40, 0.9)';
   for (const n of named) {
     const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
@@ -806,7 +820,7 @@ function showMessages(list) {
   box.replaceChildren(...(inbox ? [...list].reverse() : list).map(card));
   // Long messages start folded, so one report does not bury the rest.
   for (const text of box.querySelectorAll('.text')) {
-    if (text.scrollHeight < 250) continue;
+    if (text.scrollHeight < 170) continue;
     text.classList.add('clip');
     const more = el('button', '', 'Show All');
     more.type = 'button';
@@ -840,7 +854,7 @@ $('clear').onclick = () => select(selected);
 $('filter').oninput = showBoards;
 
 // The address remembers the board, so a link opens the same view.
-if (location.hash.length > 1) board = decodeURIComponent(location.hash.slice(1));
+if (location.hash.length > 1) board = location.hash === '#*' ? '' : decodeURIComponent(location.hash.slice(1));
 $('name').value = localStorage.getItem('agora.name') || '';
 setReply(null);
 refresh();

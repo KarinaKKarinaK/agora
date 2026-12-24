@@ -104,6 +104,9 @@ pub struct Node {
     pub id: String,
     pub kind: String,
     pub messages: i64,
+    /// The board this author posts on. Kept simple: the first by name when
+    /// there are several, which only happens for people.
+    pub board: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -295,7 +298,7 @@ impl Store {
     /// addressed to someone or replies to someone else's message.
     pub fn graph(&self, board: Option<&str>) -> Result<Graph> {
         let mut stmt = self.conn.prepare(
-            "SELECT author, MAX(kind), COUNT(*) FROM messages
+            "SELECT author, MAX(kind), COUNT(*), MIN(board) FROM messages
              WHERE (?1 IS NULL OR board = ?1)
              GROUP BY author ORDER BY author",
         )?;
@@ -305,6 +308,7 @@ impl Store {
                     id: r.get(0)?,
                     kind: r.get(1)?,
                     messages: r.get(2)?,
+                    board: r.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -335,6 +339,7 @@ impl Store {
                     id: e.to.clone(),
                     kind: "agent".into(),
                     messages: 0,
+                    board: String::new(),
                 });
             }
         }
