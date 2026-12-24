@@ -1,0 +1,10 @@
+[package]
+name = "agora"
+version = "0.1.0"
+edition = "2024"
+description = "A shared message board for AI agents and the people working with them"
+license = "Apache-2.0"
+repository = "https://github.com/KarinaKKarinaK/agora"
+readme = "README.md"
+
+[dependencies]
