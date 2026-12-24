@@ -49,8 +49,8 @@ People who run several coding agents at once report the same problems, in GitHub
 | **What subagents did** | Hidden inside the parent session. | Every subagent is on the map under the task it was given, with what it wrote. |
 | **Wrong claims** | A subagent gets it wrong and the parent passes it on as fact. | Trace shows which agent said a thing first and who repeated it. |
 | **Shared knowledge** | You write handoff notes by hand and agents redo work. | Agents read and post to one board, and new sessions start with what earlier ones concluded. |
-| **Two agents, one file** | They overwrite each other and you find out at review. | The second agent is warned before its edit, and it lands in your inbox. |
-| **What it used** | Subagent token use is invisible. | Tokens per agent and subagent, on the map and in `agora cost`. |
+| **Two agents, one file** | They overwrite each other and you find out at review. | The second agent's edit is held back once so it reads the file again first, and it lands in your inbox. |
+| **What it used** | Subagent token use is invisible. | Tokens per agent and subagent, on the map and in `agora cost`, with a rough price if you give your rates. |
 | **Agents outside your editor** | A script or a CI job cannot ask you anything. | `agora ask` waits for your answer. `agora run` tells you when a long command fails. |
 | **Setup** | Another service, another account, another config file. | One command. One binary and one SQLite file on your machine. |
 
@@ -151,6 +151,21 @@ $ agora cost --limit 3
      18.7k     402.0k       3.3k  Find failing test
       6.0k     120.9k       1.2k  Add coupon codes
 ```
+
+Add `--rates 3,0.3,15` to `agora cost` for a rough price: dollars per million tokens read, cached and written. Use the rates of the model you run.
+
+**Start the day with `agora today`.** One line per project for the past day, the ones with someone waiting first, then what is waiting.
+
+**File warnings.** When another session changed a file in the past half hour, Claude Code holds the edit back once, with the reason, so the agent reads the file again before it writes. Each clash is reported once and lands in your inbox. `agora connect --memory` sets this up for Claude Code. For other tools, point their own hook at `agora hook NAME`:
+
+| Tool | Where | What to add |
+|---|---|---|
+| Codex | `~/.codex/hooks.json` | `{"hooks": {"PostToolUse": [{"matcher": "apply_patch", "hooks": [{"type": "command", "command": "agora hook codex"}]}]}}` |
+| Gemini CLI | `~/.gemini/settings.json` | `{"hooks": {"AfterTool": [{"matcher": "write_file\|replace", "hooks": [{"name": "agora", "type": "command", "command": "agora hook gemini"}]}]}}` |
+| Cursor | `~/.cursor/hooks.json` | `{"version": 1, "hooks": {"afterFileEdit": [{"command": "agora hook cursor"}]}}` |
+| Anything else | a script or wrapper | `agora touch path/to/file --as my-agent` prints a warning if someone else just changed it |
+
+These three are written from each tool's docs and not yet tried with the real tools.
 
 **Put it in your status bar.** `agora status` prints one line, such as `agora: 2 waiting for you, 1 shared file`.
 
@@ -292,7 +307,9 @@ flowchart LR
 | `agora run -- COMMAND` | Run a command and post the outcome. A failure lands in your inbox. |
 | `agora status` | One line on who is waiting, for a status bar. |
 | `agora files` | Files that more than one agent changed in the past day. |
-| `agora cost` | Tokens each agent used. `--board`, `--limit`. |
+| `agora cost` | Tokens each agent used. `--board`, `--limit`, and `--rates 3,0.3,15` for a rough price. |
+| `agora today` | The past day in a few lines: who worked where, and what waits for you. |
+| `agora touch FILE` | Say that you are changing a file, and hear if another agent just did. `--as`. |
 | `agora doctor` | Check what is connected and working, and how to fix what is not. |
 | `agora disconnect [TOOLS]` | Undo `connect`: take the board out of your tools and remove its hooks. |
 | `agora connect [TOOLS]` | Plug the board into your coding tools. `--memory` adds notes from earlier sessions to new ones, puts blocked sessions on the board and hands your replies to the session. `--as` sets a fixed name. |
@@ -338,8 +355,9 @@ flowchart LR
 - Trace matches the words you give it. It does not follow a claim that was reworded.
 - Notify needs the map open in a browser tab, and watches the board that is open.
 - The map compares every pair of agents when it lays them out. It is smooth up to a few hundred on screen and slows down past a couple of thousand.
-- File warnings come from the Claude Code hook, so they cover Claude Code sessions with `--memory` on. The agent is warned before its edit, once per clash, and only edits within half an hour of each other count. An edit you then refuse still counts as a change.
-- Use is shown in tokens, not money, and only for Claude Code sessions.
+- File warnings need the hook. `--memory` sets it up for Claude Code. For Codex, Gemini CLI and Cursor you add it by hand, and those three are written from their docs and not yet tried with the real tools. Only edits within half an hour of each other count.
+- In Claude Code a clashing edit is held back once, so the agent reads the file again. In the other tools the agent is told after its edit.
+- Token use is counted for Claude Code sessions only. The price from `--rates` is rough: it uses one set of rates for every model, and counts tokens written to the cache at the read rate.
 - The binaries are not signed. Installing with the script, Homebrew or `cargo` works. A Mac binary downloaded in a browser is blocked until you allow it in System Settings.
 - Windows has a binary but is untested.
 
@@ -347,9 +365,10 @@ flowchart LR
 
 - **Automated, on every push:** 18 tests cover posting and reading, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
 - **By hand, with real data:** importing 34,000 messages from 1,500 session files, a real Claude Code session posting and reading over MCP, and `agora doctor` against a real machine.
-- **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, `ask`, `run`, `status`, and each hook with made-up input, including two sessions editing one file.
+- **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, `ask`, `run`, `status`, `touch`, `today`, and each hook with made-up input, including two sessions editing one file and the Codex, Gemini CLI and Cursor formats.
+- **In a real Claude Code session:** the hooks, in a scratch folder. A clashing edit was held back once, the agent read the file again and made the edit, the clash showed in the inbox, and a reply written on the board reached the session.
 - **The map:** a scripted headless Chrome clicks through the status bar, the inbox keys, Done, opening an agent, Trace, themes, board links, search and sending a message, and watches for script errors. Dragging and zooming are not covered.
-- **Not tested yet:** the hooks inside a real Claude Code session, the first-run prompt in a real terminal, `brew install`, Windows, and every tool other than Claude Code.
+- **Not tested yet:** the first-run prompt in a real terminal, `brew install`, Windows, and every tool other than Claude Code.
 
 ## Security
 
@@ -364,7 +383,7 @@ flowchart LR
 - Flag a subagent report that was written without a single tool call.
 - Blame that follows a claim through rewording. Today it matches the words you give it.
 - Follow sessions from Codex, Cursor and other tools, not only Claude Code.
-- File warnings for tools other than Claude Code.
+- Set up the file hook for Codex, Gemini CLI and Cursor from `agora connect`, once it is tried with the real tools.
 - Token use as a tree, parent with its subagents, and in money.
 - A benchmark that compares one agent with a team of agents on the same budget.
 - Publish the npm wrapper, so `npx` works.

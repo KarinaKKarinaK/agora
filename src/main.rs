@@ -148,7 +148,19 @@ enum Cmd {
         board: Option<String>,
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Add a rough price: dollars per million tokens read, cached and written, such as 3,0.3,15
+        #[arg(long, env = "AGORA_RATES", value_name = "READ,CACHED,WRITTEN")]
+        rates: Option<String>,
     },
+    /// Say that you are changing a file, and hear if another agent just did. For any tool or script
+    Touch {
+        file: PathBuf,
+        /// The name to change it under [default: your login name]
+        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        author: Option<String>,
+    },
+    /// The past day in a few lines: who worked where, and what waits for you
+    Today,
     /// Follow a board and print new messages as they arrive
     Tail {
         #[arg(long)]
@@ -165,7 +177,11 @@ enum Cmd {
     /// Print what earlier sessions in this folder concluded. Claude Code runs this, not you
     Brief,
     /// Put a session that stopped to ask you something on the board. Claude Code runs this, not you
-    Hook,
+    Hook {
+        /// The tool that calls it: claude, codex, gemini or cursor
+        #[arg(default_value = "claude")]
+        tool: String,
+    },
     /// Speak MCP on stdin and stdout. Agents start this, not you
     Mcp {
         /// The name this agent posts under [default: a new name for each session]
@@ -193,7 +209,7 @@ fn run() -> Result<()> {
             memory,
         }) => connect(custom_db, author, memory, tools)?,
         Some(Cmd::Brief) => brief(&store)?,
-        Some(Cmd::Hook) => hook(&store)?,
+        Some(Cmd::Hook { tool }) => hook(&store, &tool)?,
         Some(Cmd::Open { port, no_watch }) => serve(&db, port, true, !no_watch)?,
         Some(Cmd::Serve { port, no_watch }) => serve(&db, port, false, !no_watch)?,
         Some(Cmd::Import { path }) => {
@@ -369,37 +385,149 @@ fn run() -> Result<()> {
                 }
             }
         }
-        Some(Cmd::Cost { board, limit }) => {
+        Some(Cmd::Cost {
+            board,
+            limit,
+            rates,
+        }) => {
+            let rates: Option<Vec<f64>> = match rates {
+                Some(text) => {
+                    let parsed: Vec<f64> = text
+                        .split(',')
+                        .filter_map(|n| n.trim().parse().ok())
+                        .collect();
+                    if parsed.len() != 3 {
+                        return Err("--rates takes three numbers, such as 3,0.3,15".into());
+                    }
+                    Some(parsed)
+                }
+                None => None,
+            };
+            let price = |fresh: i64, cached: i64, written: i64| match &rates {
+                Some(r) => format!(
+                    " {:>9}",
+                    format!(
+                        "${:.2}",
+                        (fresh as f64 * r[0] + cached as f64 * r[1] + written as f64 * r[2]) / 1e6
+                    )
+                ),
+                None => String::new(),
+            };
             let used = store.usage(board.as_deref())?;
             if used.is_empty() {
                 println!("No token counts yet. They come from Claude Code sessions: agora import");
             } else {
+                let about = if rates.is_some() { "     about" } else { "" };
                 println!(
                     "{}",
                     paint(
                         DIM,
-                        &format!("{:>10} {:>10} {:>10}  agent", "read", "cached", "written")
+                        &format!(
+                            "{:>10} {:>10} {:>10}{about}  agent",
+                            "read", "cached", "written"
+                        )
                     )
                 );
             }
             for u in used.iter().take(limit) {
                 println!(
-                    "{:>10} {:>10} {:>10}  {}",
+                    "{:>10} {:>10} {:>10}{}  {}",
                     count(u.fresh),
                     count(u.cached),
                     count(u.written),
+                    price(u.fresh, u.cached, u.written),
                     store.label(&u.author)
                 );
             }
             if used.len() > 1 {
-                let sum = |f: fn(&agora::store::Usage) -> i64| count(used.iter().map(f).sum());
+                let sum = |f: fn(&agora::store::Usage) -> i64| used.iter().map(f).sum::<i64>();
+                let (fresh, cached, written) =
+                    (sum(|u| u.fresh), sum(|u| u.cached), sum(|u| u.written));
                 println!(
-                    "{:>10} {:>10} {:>10}  {}",
-                    sum(|u| u.fresh),
-                    sum(|u| u.cached),
-                    sum(|u| u.written),
+                    "{:>10} {:>10} {:>10}{}  {}",
+                    count(fresh),
+                    count(cached),
+                    count(written),
+                    price(fresh, cached, written),
                     paint(BOLD, &format!("all {} agents", used.len()))
                 );
+            }
+        }
+        Some(Cmd::Touch { file, author }) => {
+            let file = std::path::absolute(&file)?;
+            let author = author.or_else(login).unwrap_or_else(|| "someone".into());
+            let now = now_ms();
+            let others = store.touch(
+                &file.to_string_lossy(),
+                &author,
+                now,
+                now - 30 * 60_000,
+                true,
+            )?;
+            if !others.is_empty() {
+                let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
+                println!(
+                    "agora: {} also changed {} in the past 30 minutes. Read it again before you change it.",
+                    names.join(" and "),
+                    file.display()
+                );
+            }
+        }
+        Some(Cmd::Today) => {
+            let since = now_ms() - 86_400_000;
+            let all = store.read(&Query {
+                since: Some(since),
+                limit: Some(1_000_000),
+                ..Default::default()
+            })?;
+            let waiting = store.read(&Query {
+                waiting: true,
+                since: Some(since),
+                limit: Some(1000),
+                ..Default::default()
+            })?;
+            // Per board: agents, messages, waiting.
+            let mut boards: std::collections::BTreeMap<&str, (Vec<&str>, usize, usize)> =
+                Default::default();
+            for m in &all {
+                let b = boards.entry(&m.board).or_default();
+                b.1 += 1;
+                if m.kind == "agent" && !b.0.contains(&m.author.as_str()) {
+                    b.0.push(&m.author);
+                }
+            }
+            for m in &waiting {
+                boards.entry(&m.board).or_default().2 += 1;
+            }
+            if boards.is_empty() {
+                println!("Nothing happened on your boards in the past day.");
+            }
+            let mut rows: Vec<_> = boards.into_iter().collect();
+            rows.sort_by_key(|(_, b)| (std::cmp::Reverse(b.2), std::cmp::Reverse(b.1)));
+            for (board, (agents, messages, waits)) in &rows {
+                let line = format!(
+                    "{:<32} {:>3} agents {:>6} messages",
+                    board,
+                    agents.len(),
+                    messages
+                );
+                match waits {
+                    0 => println!("{line}"),
+                    n => println!("{line}   {}", paint(BOLD, &format!("{n} waiting"))),
+                }
+            }
+            for m in waiting.iter().take(5) {
+                let first = m.body.lines().next().unwrap_or("");
+                println!(
+                    "  #{} {}: {}",
+                    m.id,
+                    store.label(&m.author),
+                    first.chars().take(90).collect::<String>()
+                );
+            }
+            let shared = store.shared_files(since)?.len();
+            if shared > 0 {
+                println!("{shared} shared file(s): agora files");
             }
         }
         Some(Cmd::Done { id }) => {
@@ -782,37 +910,47 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Claude Code calls this with a JSON note on stdin at several moments in a
-/// session. A notification means the session needs the person, so it goes on
-/// the board. At the other moments, anything the person wrote to this
-/// session on the board is handed over.
-fn hook(store: &Store) -> Result<()> {
+/// A coding tool calls this with a JSON note on stdin at several moments in
+/// a session. A notification means the session needs the person, so it goes
+/// on the board. At the other moments, anything the person wrote to this
+/// session on the board is handed over, and edits are checked for clashes.
+fn hook(store: &Store, tool: &str) -> Result<()> {
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
     let note: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    let Some(session) = note["session_id"].as_str() else {
+    // Cursor calls a session a conversation.
+    let Some(session) = note["session_id"]
+        .as_str()
+        .or(note["conversation_id"].as_str())
+    else {
         return Ok(());
     };
+    let short = |id: &str| id.chars().take(8).collect::<String>();
+    let main = format!("{tool}-{}", short(session));
     // A subagent gets the same name the importer gives it.
     let author = match note["agent_id"].as_str() {
-        Some(agent) => format!("subagent-{}", agent.chars().take(8).collect::<String>()),
-        None => format!("claude-{}", session.chars().take(8).collect::<String>()),
+        Some(agent) => format!("subagent-{}", short(agent)),
+        None => main.clone(),
     };
     let event = note["hook_event_name"].as_str().unwrap_or("Notification");
+    let cwd = match note["cwd"].as_str().or(note["workspace_roots"][0].as_str()) {
+        Some(cwd) => PathBuf::from(cwd),
+        None => std::env::current_dir()?,
+    };
+    let project = cwd.file_name().unwrap_or_default().to_string_lossy();
+    let place = if tool == "claude" {
+        "claude-code"
+    } else {
+        tool
+    };
+    let board = format!("{place}/{project}");
 
     if event == "Notification" {
         let Some(message) = note["message"].as_str() else {
             return Ok(());
         };
-        let cwd = match note["cwd"].as_str() {
-            Some(cwd) => PathBuf::from(cwd),
-            None => std::env::current_dir()?,
-        };
-        let Some(project) = cwd.file_name() else {
-            return Ok(());
-        };
         store.post(NewMessage {
-            board: format!("claude-code/{}", project.to_string_lossy()),
+            board,
             author,
             kind: "agent".into(),
             to: Some("human".into()),
@@ -822,7 +960,7 @@ fn hook(store: &Store) -> Result<()> {
             // A key of its own, so the same prompt twice is stored twice.
             source: Some(format!("hook:{session}:{}", now_ms())),
         })?;
-        notify(&project.to_string_lossy(), message);
+        notify(&project, message);
         return Ok(());
     }
 
@@ -836,80 +974,114 @@ fn hook(store: &Store) -> Result<()> {
     for m in &replies {
         said.push_str(&format!("- {}: {}\n", m.author, m.body));
     }
-    if matches!(event, "PreToolUse" | "PostToolUse") {
-        said.push_str(&shared_file(store, &note, &author)?);
+    let before = matches!(event, "PreToolUse" | "BeforeTool" | "preToolUse");
+    let mut clashes = Vec::new();
+    for file in edited(&note, &cwd) {
+        let now = now_ms();
+        // Before the edit it only looks. The change is noted once it happened.
+        let mut others = store.touch(&file, &author, now, now - 30 * 60_000, !before)?;
+        // A subagent is not warned about the session that started it.
+        others.retain(|other| *other != main);
+        if others.is_empty() {
+            continue;
+        }
+        let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
+        let short = Path::new(&file)
+            .strip_prefix(&cwd)
+            .unwrap_or(Path::new(&file));
+        // The same pair on the same file is posted once: equal messages are not stored twice.
+        store.post(NewMessage {
+            board: board.clone(),
+            author: author.clone(),
+            kind: "agent".into(),
+            to: Some("human".into()),
+            body: format!(
+                "Needs you: I am changing `{}`, which {} also changed in the past half hour.",
+                short.display(),
+                names.join(" and ")
+            ),
+            ..Default::default()
+        })?;
+        clashes.push(format!(
+            "another session ({}) changed {file} in the past 30 minutes, after you last \
+             read or changed it.",
+            names.join(", ")
+        ));
+    }
+    // Claude Code hands over a note from before the edit only once the edit
+    // is done. So the edit is refused once, with the reason. The next try
+    // goes through, because by then this agent has been told.
+    let hold = before && tool == "claude" && !clashes.is_empty();
+    if hold {
+        said.push_str(&format!(
+            "agora held this edit back once: {} Read the file again, then make the edit again \
+             if it still fits, and tell the user if your changes could clash.\n",
+            clashes.join(" Also, ")
+        ));
+    } else if !clashes.is_empty() {
+        said.push_str(&format!(
+            "agora: {} Read the file again before you change it further, and tell the user if \
+             your changes could clash.\n",
+            clashes.join(" Also, ")
+        ));
     }
     if said.is_empty() {
         return Ok(());
     }
-    match event {
+    let out = match event {
+        _ if hold => serde_json::json!({ "hookSpecificOutput": {
+            "hookEventName": event,
+            "permissionDecision": "deny",
+            "permissionDecisionReason": said } }),
         // Keep going instead of stopping, with the reply as the reason.
-        "Stop" => println!(
-            "{}",
-            serde_json::json!({ "decision": "block", "reason": said })
-        ),
+        "Stop" => serde_json::json!({ "decision": "block", "reason": said }),
+        _ if tool == "cursor" => serde_json::json!({ "additional_context": said }),
         // No permission decision, so the usual permission flow is untouched.
-        "PreToolUse" | "PostToolUse" => println!(
-            "{}",
-            serde_json::json!({ "hookSpecificOutput": {
-                "hookEventName": event, "additionalContext": said } })
-        ),
+        "PreToolUse" | "PostToolUse" | "BeforeTool" | "AfterTool" => serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": event, "additionalContext": said } }),
         // On a new prompt, plain text is added to what the session knows.
-        _ => print!("{said}"),
-    }
+        _ => {
+            print!("{said}");
+            return Ok(());
+        }
+    };
+    println!("{out}");
     Ok(())
 }
 
-/// Around an edit: note the file, and if another session changed it in the
-/// past half hour and since this one last touched it, tell this agent and
-/// put it in the person's inbox. It runs before the edit, so the warning
-/// comes in time, and again after it, which finds nothing new unless someone
-/// got in between. An edit that is then refused still counts as a touch.
-fn shared_file(store: &Store, note: &serde_json::Value, author: &str) -> Result<String> {
+/// The files a tool call changes, as full paths. Each tool names them its own way.
+fn edited(note: &serde_json::Value, cwd: &Path) -> Vec<String> {
     let tool = note["tool_name"].as_str().unwrap_or("");
-    if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
-        return Ok(String::new());
-    }
     let input = &note["tool_input"];
-    let Some(file) = input["file_path"]
+    let full = |file: &str| cwd.join(file).to_string_lossy().into_owned();
+    if tool == "apply_patch" {
+        // Codex sends one patch that can cover several files.
+        let patch = input["command"].as_str().or(input["input"].as_str());
+        return patch
+            .unwrap_or("")
+            .lines()
+            .filter_map(|line| {
+                ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
+                    .iter()
+                    .find_map(|start| line.strip_prefix(start))
+            })
+            .map(|file| full(file.trim()))
+            .collect();
+    }
+    let edits = matches!(
+        tool,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "write_file" | "replace"
+    ) || note["hook_event_name"] == "afterFileEdit";
+    if !edits {
+        return Vec::new();
+    }
+    input["file_path"]
         .as_str()
         .or(input["notebook_path"].as_str())
-    else {
-        return Ok(String::new());
-    };
-    let now = now_ms();
-    let mut others = store.touch(file, author, now, now - 30 * 60_000)?;
-    // A subagent is not warned about the session that started it.
-    let session = note["session_id"].as_str().unwrap_or("");
-    let parent = format!("claude-{}", session.chars().take(8).collect::<String>());
-    others.retain(|other| *other != parent);
-    if others.is_empty() {
-        return Ok(String::new());
-    }
-    let cwd = note["cwd"].as_str().unwrap_or("");
-    let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
-    let short = Path::new(file).strip_prefix(cwd).unwrap_or(Path::new(file));
-    let project = Path::new(cwd).file_name().unwrap_or_default();
-    // The same pair on the same file is posted once: equal messages are not stored twice.
-    store.post(NewMessage {
-        board: format!("claude-code/{}", project.to_string_lossy()),
-        author: author.to_string(),
-        kind: "agent".into(),
-        to: Some("human".into()),
-        body: format!(
-            "Needs you: I am changing `{}`, which {} also changed in the past half hour.",
-            short.display(),
-            names.join(" and ")
-        ),
-        ..Default::default()
-    })?;
-    Ok(format!(
-        "agora: another session ({}) changed {} in the past 30 minutes, after you last \
-         touched it. Read the file again before you change it, and tell the user if your \
-         changes could clash.\n",
-        names.join(", "),
-        file
-    ))
+        .or(note["file_path"].as_str())
+        .map(full)
+        .into_iter()
+        .collect()
 }
 
 /// A desktop notification. Set AGORA_NOTIFY=0 to turn it off.

@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS touches (
   ts INTEGER NOT NULL,
   PRIMARY KEY (file, author)
 );
+CREATE TABLE IF NOT EXISTS seen (
+  file TEXT NOT NULL,
+  author TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (file, author)
+);
 CREATE TABLE IF NOT EXISTS delivered (
   message INTEGER PRIMARY KEY REFERENCES messages(id)
 );
@@ -501,24 +507,37 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Note that `author` changed `file` at `now`, and return who else
-    /// changed it since `since` and after `author` last did. So a clash is
-    /// reported once, not on every later edit.
-    pub fn touch(&self, file: &str, author: &str, now: i64, since: i64) -> Result<Vec<String>> {
+    /// Return who else changed `file` since `since` and since `author`
+    /// last looked, so a clash is reported once. With `changed`, also note
+    /// that `author` changed it at `now`. Without, `author` only looked.
+    pub fn touch(
+        &self,
+        file: &str,
+        author: &str,
+        now: i64,
+        since: i64,
+        changed: bool,
+    ) -> Result<Vec<String>> {
         let others = self
             .conn
             .prepare(
                 "SELECT author FROM touches WHERE file = ?1 AND author != ?2 AND ts >= ?3
-                   AND ts > COALESCE((SELECT ts FROM touches WHERE file = ?1 AND author = ?2), 0)
+                   AND ts > COALESCE((SELECT ts FROM seen WHERE file = ?1 AND author = ?2), 0)
                  ORDER BY author",
             )?
             .query_map((file, author, since), |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        self.conn.execute(
-            "INSERT INTO touches (file, author, ts) VALUES (?1, ?2, ?3)
-             ON CONFLICT (file, author) DO UPDATE SET ts = excluded.ts",
-            (file, author, now),
-        )?;
+        for table in ["seen", "touches"] {
+            if table == "seen" || changed {
+                self.conn.execute(
+                    &format!(
+                        "INSERT INTO {table} (file, author, ts) VALUES (?1, ?2, ?3)
+                         ON CONFLICT (file, author) DO UPDATE SET ts = excluded.ts"
+                    ),
+                    (file, author, now),
+                )?;
+            }
+        }
         Ok(others)
     }
 
@@ -838,15 +857,26 @@ mod tests {
     #[test]
     fn a_file_two_agents_change_is_shared() {
         let s = Store::in_memory().unwrap();
-        assert!(s.touch("src/a.rs", "scout", 1000, 0).unwrap().is_empty());
-        assert!(s.touch("src/a.rs", "scout", 1500, 0).unwrap().is_empty());
-        assert_eq!(s.touch("src/a.rs", "probe", 2000, 0).unwrap(), ["scout"]);
+        let touch = |author, now, since| s.touch("src/a.rs", author, now, since, true).unwrap();
+        assert!(touch("scout", 1000, 0).is_empty());
+        assert!(touch("scout", 1500, 0).is_empty());
+        assert_eq!(touch("probe", 2000, 0), ["scout"]);
         // Told once: scout has not changed it since.
-        assert!(s.touch("src/a.rs", "probe", 2500, 0).unwrap().is_empty());
-        assert_eq!(s.touch("src/a.rs", "scout", 3000, 0).unwrap(), ["probe"]);
+        assert!(touch("probe", 2500, 0).is_empty());
+        assert_eq!(touch("scout", 3000, 0), ["probe"]);
         // Too long ago to matter.
-        assert!(s.touch("src/a.rs", "late", 9000, 5000).unwrap().is_empty());
-        s.touch("src/b.rs", "probe", 2000, 0).unwrap();
+        assert!(touch("late", 9000, 5000).is_empty());
+        // Looking is not changing: an edit that was refused shares nothing.
+        assert_eq!(
+            s.touch("src/a.rs", "peek", 9100, 0, false).unwrap().len(),
+            3
+        );
+        assert!(
+            s.touch("src/a.rs", "peek", 9200, 0, false)
+                .unwrap()
+                .is_empty()
+        );
+        s.touch("src/b.rs", "probe", 2000, 0, true).unwrap();
         let shared = s.shared_files(0).unwrap();
         assert_eq!(shared.len(), 1);
         assert_eq!(shared[0].authors, ["late", "probe", "scout"]);
