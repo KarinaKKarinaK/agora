@@ -85,6 +85,13 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Find which agent said something first, and who repeated it
+    Blame {
+        /// A phrase to look for, for example a claim from a final report
+        text: String,
+        #[arg(long)]
+        board: Option<String>,
+    },
     /// Follow a board and print new messages as they arrive
     Tail {
         #[arg(long)]
@@ -176,6 +183,7 @@ fn run() -> Result<()> {
                 after,
                 limit: Some(limit),
                 waiting,
+                said: None,
             })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&messages)?);
@@ -183,6 +191,34 @@ fn run() -> Result<()> {
                 println!("Nothing here yet. Write the first message: agora post \"hello\"");
             } else {
                 messages.iter().for_each(print);
+            }
+        }
+        Some(Cmd::Blame { text, board }) => {
+            let said = store.read(&Query {
+                board,
+                said: Some(text),
+                limit: Some(1000),
+                ..Default::default()
+            })?;
+            match said.split_first() {
+                None => println!("Nobody on the board said that."),
+                Some((first, rest)) => {
+                    println!("First said by:");
+                    print(first);
+                    let mut others: Vec<&str> = rest
+                        .iter()
+                        .map(|m| m.author.as_str())
+                        .filter(|a| *a != first.author)
+                        .collect();
+                    others.sort_unstable();
+                    others.dedup();
+                    let also = if others.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", also by {}", others.join(", "))
+                    };
+                    println!("Repeated in {} later messages{also}", rest.len());
+                }
             }
         }
         Some(Cmd::Tail { board }) => {

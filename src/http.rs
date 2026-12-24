@@ -118,6 +118,7 @@ fn parse_query(query: &str) -> Result<Query> {
         }
         match &*key {
             "board" => q.board = Some(value.into_owned()),
+            "said" => q.said = Some(value.into_owned()),
             "agent" => q.agent = Some(value.into_owned()),
             "thread" => q.thread = Some(value.parse()?),
             "after" => q.after = Some(value.parse()?),

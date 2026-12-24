@@ -97,6 +97,9 @@ pub struct Query {
     /// Only the messages a person still owes an answer to: the last thing an
     /// agent said to a person who has not written back since.
     pub waiting: bool,
+    /// Only messages whose text contains this, oldest first: who said it
+    /// first, then who repeated it. Case is ignored.
+    pub said: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -249,6 +252,8 @@ impl Store {
         // imported sessions arrive long after they happened.
         let (pick, show) = if q.after.is_some() {
             ("id", "id")
+        } else if q.said.is_some() {
+            ("ts, id", "ts, id")
         } else {
             ("ts DESC, id DESC", "ts, id")
         };
@@ -268,6 +273,7 @@ impl Store {
                  AND (?2 IS NULL OR author = ?2 OR recipient = ?2)
                  AND id > ?3
                  AND (?4 IS NULL OR id IN (SELECT id FROM thread))
+                 AND (?7 IS NULL OR instr(lower(body), lower(?7)) > 0)
                  AND (?6 = 0 OR (kind = 'agent'
                    AND recipient IN (SELECT author FROM messages WHERE kind = 'human')
                    AND NOT EXISTS (
@@ -287,7 +293,8 @@ impl Store {
                 q.after.unwrap_or(0),
                 q.thread,
                 limit,
-                q.waiting
+                q.waiting,
+                q.said
             ],
             to_message,
         )?;
@@ -637,6 +644,23 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].time, "1970-01-01 00:00:01");
         assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn said_finds_who_said_it_first() {
+        let s = Store::in_memory().unwrap();
+        s.post(msg("scout", "nothing to see")).unwrap();
+        let first = s
+            .post(msg("probe", "Grader 3 leaks the answer"))
+            .unwrap()
+            .id;
+        let later = s.post(msg("lead", "summary: grader 3 LEAKS")).unwrap().id;
+        let said = Query {
+            said: Some("grader 3 leaks".into()),
+            ..Default::default()
+        };
+        let ids: Vec<i64> = s.read(&said).unwrap().iter().map(|m| m.id).collect();
+        assert_eq!(ids, [first, later]);
     }
 
     #[test]

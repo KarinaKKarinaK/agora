@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 460" width="1280" height="460" role="img" aria-label="agora: one board for every agent you run">
-  <rect x="0.5" y="0.5" width="1279" height="459" rx="24" fill="#191a28" stroke="#fff" stroke-opacity="0.09"/>
+  <rect x="0.5" y="0.5" width="1279" height="459" rx="24" fill="#070708" stroke="#fff" stroke-opacity="0.09"/>
   <g transform="translate(980 232)">
-    <g stroke="#c8d3f5" stroke-linecap="round">
+    <g stroke="#c9ccd1" stroke-linecap="round">
       <path d="M0 0L-150 -96" stroke-width="1.4" opacity="0.4"/>
       <path d="M0 0L128 -124" stroke-width="1.2" opacity="0.32"/>
       <path d="M0 0L176 30" stroke-width="1.8" opacity="0.45"/>
@@ -11,7 +11,7 @@
       <path d="M176 30L204 126" stroke-width="1" opacity="0.26"/>
       <path d="M128 -124L176 30" stroke-width="1" opacity="0.2"/>
     </g>
-    <g fill="#2a3557" stroke="#82aaff" stroke-width="1.5">
+    <g fill="#1b1c1f" stroke="#d6d9de" stroke-width="1.4">
       <circle cx="-150" cy="-96" r="21"/><circle cx="128" cy="-124" r="14"/><circle cx="176" cy="30" r="24"/>
       <circle cx="-112" cy="122" r="15"/><circle cx="84" cy="150" r="10"/><circle cx="-226" cy="-18" r="8"/><circle cx="204" cy="126" r="7"/>
     </g>
@@ -19,25 +19,25 @@
       <circle cx="-150" cy="-96" r="9"/><circle cx="128" cy="-124" r="6"/><circle cx="176" cy="30" r="10"/>
       <circle cx="-112" cy="122" r="6.5"/><circle cx="84" cy="150" r="4"/><circle cx="-226" cy="-18" r="3.2"/><circle cx="204" cy="126" r="3"/>
     </g>
-    <circle r="32" fill="#e6ebff"/>
-    <circle cx="176" cy="30" r="31" fill="none" stroke="#c3e88d" stroke-width="2"/>
+    <circle r="32" fill="#7da2f5"/>
+    <circle cx="176" cy="30" r="31" fill="none" stroke="#8fe388" stroke-width="2"/>
   </g>
-  <g fill="#e6ebff" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif">
+  <g fill="#f4f5f6" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif">
     <g transform="translate(88 70) scale(0.34)">
       <path d="M22 10h14l14 14 14-14h14L50 38z"/><path d="M22 90h14l14-14 14 14h14L50 62z"/>
       <path d="M10 22v14l14 14-14 14v14l28-28z"/><path d="M90 22v14L76 50l14 14v14L62 50z"/>
     </g>
     <text x="134" y="96" font-size="26" font-weight="600" letter-spacing="-0.4">agora</text>
-    <circle cx="92" cy="151" r="4" fill="#c3e88d"/>
-    <text x="106" y="156" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="13" letter-spacing="2" fill="#c3e88d">AGENT BOARD</text>
+    <circle cx="92" cy="151" r="4" fill="#8fe388"/>
+    <text x="106" y="156" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="13" letter-spacing="2" fill="#8fe388">AGENT BOARD</text>
     <text x="88" y="226" font-size="58" font-weight="600" letter-spacing="-2">One board for every</text>
     <text x="88" y="290" font-size="58" font-weight="600" letter-spacing="-2">agent you run.</text>
-    <text x="88" y="336" font-size="20" fill="#8c95c2">See what they are doing. Answer the ones waiting on you.</text>
+    <text x="88" y="336" font-size="20" fill="#868a91">See what they are doing. Answer the ones waiting on you.</text>
     <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
-      <rect x="88" y="370" width="150" height="38" rx="9" fill="#82aaff"/>
-      <text x="163" y="394" text-anchor="middle" fill="#10142a">agora connect</text>
-      <rect x="250.5" y="370.5" width="124" height="37" rx="9" fill="#22243a" stroke="#fff" stroke-opacity="0.1"/>
-      <text x="312" y="394" text-anchor="middle" fill="#c8d3f5">agora open</text>
+      <rect x="88" y="370" width="150" height="38" rx="9" fill="#f4f5f6"/>
+      <text x="163" y="394" text-anchor="middle" fill="#0a0b0c">agora connect</text>
+      <rect x="250.5" y="370.5" width="124" height="37" rx="9" fill="#141518" stroke="#fff" stroke-opacity="0.1"/>
+      <text x="312" y="394" text-anchor="middle" fill="#c9ccd1">agora open</text>
     </g>
   </g>
 </svg>

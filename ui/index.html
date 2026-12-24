@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
 <title>agora</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%231f2133'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%2382aaff'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230c0c0d'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #191a28; --panel: #1f2133; --fill: rgba(200, 211, 245, 0.07); --fill2: rgba(200, 211, 245, 0.12); --line: rgba(200, 211, 245, 0.06);
-  --ink: #c8d3f5; --bright: #e6ebff; --muted: #8c95c2; --faint: #5d6590;
-  --blue: #82aaff; --cyan: #86e1fc; --green: #c3e88d;
+  --bg: #070708; --panel: rgba(11, 11, 13, 0.9); --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.085);
+  --ink: #c9ccd1; --bright: #f4f5f6; --muted: #868a91; --faint: #55585e;
+  --blue: #82aaff; --cyan: #86e1fc; --green: #8fe388;
   --l: 262px; --pw: min(430px, 34vw); --r: calc(var(--pw) + 24px);
   --mid: calc(var(--l) + (100vw - var(--l) - var(--r)) / 2);
   /* Corner radii are scaled up where the browser can draw continuous
@@ -28,10 +28,17 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
-:focus-visible { outline: 3px solid rgba(130, 170, 255, 0.45); outline-offset: 1px; }
+:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.3); outline-offset: 1px; }
 ::selection { background: rgba(130, 170, 255, 0.32); }
 * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 
+/* Rough graphite grain over the whole window. The noise is a mask over a
+   slow diagonal gradient, so the texture is even and only its tone drifts. */
+.grain {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0.55;
+  background: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 /* Panels: a slightly lighter fill and a hairline. */
@@ -47,10 +54,10 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   margin: 0 10px 6px; padding: 5px 10px; width: calc(100% - 20px); outline: none; border: 0;
   background: var(--fill); border-radius: calc(7px * var(--k));
 }
-#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(130, 170, 255, 0.35); }
+#filter:focus, textarea:focus, #name:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
 ::placeholder { color: var(--faint); }
 #boards { overflow-y: auto; padding: 0 8px 10px; }
-.group { padding: 16px 8px 5px; color: var(--faint); font-size: 11px; font-weight: 600; }
+.group { padding: 16px 8px 6px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
 .board { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: calc(6px * var(--k)); text-align: left; }
 .board:hover { background: var(--fill); }
 .board.on { background: rgba(255, 255, 255, 0.1); color: var(--bright); }
@@ -67,17 +74,17 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 }
 #stats span { padding: 3px 11px; color: var(--muted); }
 #stats b { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
-#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--green); color: #16210a; font-weight: 600; }
+#needs { height: 26px; padding: 0 12px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
 #needs b { color: inherit; font-weight: 600; font-size: inherit; }
 #needs:hover { filter: brightness(1.08); }
 #needs.none { background: var(--fill); color: var(--muted); font-weight: 400; }
 .tips {
   position: fixed; bottom: 18px; left: var(--mid); transform: translateX(-50%); display: flex; gap: 16px;
-  color: var(--muted); font-size: 11px; pointer-events: none; white-space: nowrap;
+  color: var(--muted); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.09em; pointer-events: none; white-space: nowrap;
 }
 .tips i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-.tips .agent { background: var(--blue); }
-.tips .human { background: var(--bright); }
+.tips .agent { background: var(--ink); }
+.tips .human { background: var(--blue); }
 .tips .wait { background: none; box-shadow: 0 0 0 1.5px var(--green); }
 #welcome {
   position: fixed; top: 50%; left: var(--mid); transform: translate(-50%, -50%);
@@ -106,11 +113,11 @@ article { padding: 12px 18px; }
 article + article { border-top: 1px solid var(--line); }
 article header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
 .who { font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 54%; }
-.who.agent { color: var(--blue); }
-.who.human { color: var(--bright); }
+.who.agent { color: var(--bright); }
+.who.human { color: var(--blue); }
 .arrow { color: var(--faint); }
 .to { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30%; }
-time { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+time { margin-left: auto; color: var(--faint); font: 10.5px var(--mono); white-space: nowrap; }
 .text { overflow-wrap: anywhere; }
 .text.clip { max-height: 132px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
 .text p { margin: 0 0 8px; white-space: pre-wrap; }
@@ -146,17 +153,37 @@ article footer button:hover { color: var(--bright); }
 form { padding: 8px 12px 12px; display: grid; gap: 8px; }
 #hint { display: flex; gap: 10px; color: var(--faint); font-size: 11.5px; padding: 0 6px; }
 #hint b { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hint button { color: var(--blue); }
+#hint button { color: var(--bright); }
 textarea {
   width: 100%; min-height: 56px; max-height: 200px; resize: none; outline: none; border: 0; padding: 9px 12px;
   background: var(--fill); border-radius: calc(10px * var(--k)); field-sizing: content;
 }
 .row { display: flex; gap: 8px; }
 #name { flex: 1; min-width: 0; height: 28px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
-.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--blue); color: #10142a; font-weight: 600; }
+.send { height: 28px; padding: 0 16px; border-radius: calc(7px * var(--k)); background: var(--bright); color: #0a0b0c; font-weight: 600; }
 .send:hover { filter: brightness(1.08); }
 .send:active { filter: brightness(0.94); }
 
+/* Status bar over the map */
+#stats {
+  left: calc(var(--l) + 2px); right: calc(var(--r) + 2px); transform: none; height: 38px; padding: 0 6px 0 14px; gap: 16px;
+  border-radius: calc(10px * var(--k)); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted);
+}
+#stats span { padding: 0; color: inherit; }
+#stats b { color: var(--bright); font-weight: 500; }
+#stats .live { color: var(--green); }
+#stats .live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--green); vertical-align: 1px; }
+#stats .where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
+#stats button { font: inherit; text-transform: inherit; letter-spacing: inherit; }
+#notify { height: 26px; padding: 0 10px; border-radius: calc(6px * var(--k)); border: 1px solid var(--line); color: var(--muted); }
+#notify:hover { color: var(--bright); }
+#notify.on { color: var(--green); }
+#needs { font-weight: 500; }
+#stats #needs b { color: inherit; font-weight: 600; }
+#trace { margin-top: 10px; width: 100%; height: 30px; padding: 0 12px; outline: none; border: 0; background: var(--fill); border-radius: calc(7px * var(--k)); }
+#trace:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
+.first { color: var(--green); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.09em; }
+#tabs button, .board, #clear, .send, #needs { cursor: pointer; }
 @media (max-width: 900px) {
   :root { --l: 12px; --r: 12px; }
   #side { display: none; }
@@ -166,6 +193,7 @@ textarea {
 </style>
 </head>
 <body>
+<div class="grain"></div>
 <canvas id="map" aria-label="Map of who talks to whom"></canvas>
 
 <nav id="side" class="panel">
@@ -198,6 +226,7 @@ textarea {
       <button id="clear" hidden>Show Everyone</button>
     </div>
     <div id="tabs"></div>
+    <input id="trace" type="search" placeholder="Paste a phrase from a report" aria-label="Find who said it first" hidden>
   </div>
   <div id="messages"></div>
   <form id="form">
@@ -262,8 +291,11 @@ async function refresh() {
     if (mode === null) mode = wait.length ? 'waiting' : 'all';
     showBoards();
     setGraph(graph);
+    tell();
     showStats();
-    showMessages(selected || mode === 'all' ? all : wait);
+    const phrase = $('trace').value.trim();
+    const found = !selected && mode === 'trace' && phrase ? await api('/api/messages?' + qs({ board, said: phrase, limit: 100 })) : [];
+    showMessages(selected || mode === 'all' ? all : mode === 'trace' ? found : wait);
     $('welcome').hidden = boards.length > 0;
     $('status').textContent = '';
   } catch (e) {
@@ -319,6 +351,7 @@ function pick(name) {
   history.replaceState(null, '', '#' + (name ? encodeURIComponent(name) : '*'));
   selected = null;
   mode = null;
+  told = null;
   auto = snap = true;
   setReply(null);
   showBoards();
@@ -341,12 +374,38 @@ function showStats() {
   needs.title = 'Agents whose last message to a person has no answer yet';
   needs.append(el('b', '', waiting.length === 200 ? '200+' : String(waiting.length)), ' waiting for you');
   needs.onclick = () => setMode('waiting');
+  const bell = el('button', notify ? 'on' : '', notify ? 'Notify on' : 'Notify off');
+  bell.id = 'notify';
+  bell.type = 'button';
+  bell.title = 'Tell me when an agent on this board starts waiting, while this tab is in the background';
+  bell.onclick = toggleNotify;
   $('stats').replaceChildren(
+    el('span', 'live', 'Live'),
+    el('span', 'where', '/ ' + (board || 'all boards')),
     stat(agents, plural(agents, 'agent')),
     stat(people, plural(people, 'person', 'people')),
     stat(total, plural(total, 'message')),
+    bell,
     needs,
   );
+  document.title = waiting.length ? `(${waiting.length}) agora` : 'agora';
+}
+
+let notify = localStorage.getItem('agora.notify') === '1' && 'Notification' in window && Notification.permission === 'granted';
+let told = null;
+async function toggleNotify() {
+  notify = !notify && 'Notification' in window && (await Notification.requestPermission()) === 'granted';
+  localStorage.setItem('agora.notify', notify ? '1' : '0');
+  showStats();
+}
+// Tell the person about agents that started waiting since the last look.
+function tell() {
+  if (told && notify && document.hidden) {
+    for (const m of waiting) {
+      if (!told.has(m.id)) new Notification(`${cut(nameOf(m.author), 50)} is waiting for you`, { body: cut(m.body, 140), tag: 'agora-' + m.id });
+    }
+  }
+  told = new Set(waiting.map((m) => m.id));
 }
 
 function setMode(next) {
@@ -429,9 +488,9 @@ function fit(w, h) {
   goal = { k, x: (-(x0 + x1) / 2) * k, y: (-(y0 + y1) / 2) * k };
 }
 
-const BLUE = '130, 170, 255', GREEN = '195, 232, 141', INK = '200, 211, 245', BRIGHT = '230, 235, 255';
+const BLUE = '130, 170, 255', GREEN = '195, 232, 141', INK = '214, 217, 222';
 // With every board on screen, each project gets its own colour.
-const TONES = [BLUE, '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
+const TONES = ['224, 175, 104', '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
 function toneOf(name) {
   let h = 0;
   for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -509,7 +568,7 @@ function draw() {
   const named = [];
   for (const n of nodes) {
     const human = n.kind === 'human';
-    const x = n.px, y = n.py, r = n.pr, tone = human ? BRIGHT : board ? BLUE : toneOf(n.board);
+    const x = n.px, y = n.py, r = n.pr, tone = human ? BLUE : board ? INK : toneOf(n.board);
     ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
     if (r * k < 3.5) {
       ctx.fillStyle = `rgba(${tone}, 0.75)`;
@@ -519,11 +578,11 @@ function draw() {
     } else {
       // A see-through disc with a fine rim. It is painted over the
       // background colour first, so lines end at its edge.
-      ctx.fillStyle = '#191a28';
+      ctx.fillStyle = '#0a0a0b';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
-      ctx.fillStyle = `rgba(${tone}, ${human ? 0.92 : 0.32 + 0.2 * n.lift})`;
+      ctx.fillStyle = `rgba(${tone}, ${human ? 0.92 : 0.2 + 0.2 * n.lift})`;
       ctx.fill();
       ctx.strokeStyle = `rgba(${tone}, 0.9)`;
       ctx.lineWidth = 1.1 * thin;
@@ -550,10 +609,10 @@ function draw() {
 
   // Names go on last, with a dark edge, so nothing covers them.
   ctx.globalAlpha = 1;
-  ctx.font = `500 ${11 / k}px -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
+  ctx.font = `${10.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
-  ctx.strokeStyle = 'rgba(25, 26, 40, 0.9)';
+  ctx.strokeStyle = 'rgba(7, 7, 8, 0.9)';
   for (const n of named) {
     const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
@@ -765,7 +824,7 @@ function person(id, cls) {
   return button;
 }
 
-function card(m) {
+function card(m, first) {
   const head = el('header');
   head.append(person(m.author, 'who ' + (m.kind === 'human' ? 'human' : 'agent')));
   if (m.to) head.append(el('span', 'arrow', '\u2192'), person(m.to, 'to'));
@@ -774,6 +833,7 @@ function card(m) {
   head.append(when);
 
   const foot = el('footer');
+  if (first) foot.append(el('span', 'first', 'Said it first'));
   foot.append(el('span', '', `#${m.id}`));
   if (m.reply_to) foot.append(el('span', '', `Re #${m.reply_to}`));
   if (!board) foot.append(el('span', '', m.board));
@@ -788,12 +848,13 @@ function card(m) {
 }
 
 function showMessages(list) {
-  const inbox = !selected && mode === 'waiting';
+  const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace';
+  $('trace').hidden = !trace;
   const count = `${list.length === 200 ? 'Latest 200' : list.length} ${plural(list.length, 'message')}`;
-  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
+  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count
-    : inbox ? 'The last thing each agent told a person, with no answer yet' : count;
+    : inbox ? 'The last thing each agent told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
     const button = el('button', mode === id ? 'on' : '', text);
@@ -802,9 +863,9 @@ function showMessages(list) {
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'));
+  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'));
 
-  const key = [board, selected, mode, list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
+  const key = [board, selected, mode, $('trace').value, list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
   if (key === shown) return;
   shown = key;
   const box = $('messages');
@@ -812,12 +873,13 @@ function showMessages(list) {
   if (!list.length) {
     const empty = el('div', 'empty');
     if (inbox) empty.append('Nobody is waiting on you.');
+    else if (trace) empty.append($('trace').value.trim() ? 'Nobody on this board said that.' : 'Paste a phrase from a report to see which agent said it first.');
     else empty.append('Nothing here yet. Write below, or bring in your past sessions with ', el('code', '', 'agora import'), '.');
     box.replaceChildren(empty);
     return;
   }
   // The inbox reads newest first. A conversation reads oldest first.
-  box.replaceChildren(...(inbox ? [...list].reverse() : list).map(card));
+  box.replaceChildren(...(inbox ? [...list].reverse() : list).map((m, i) => card(m, trace && i === 0)));
   // Long messages start folded, so one report does not bury the rest.
   for (const text of box.querySelectorAll('.text')) {
     if (text.scrollHeight < 170) continue;
@@ -827,7 +889,7 @@ function showMessages(list) {
     more.onclick = () => { more.textContent = text.classList.toggle('clip') ? 'Show All' : 'Show Less'; };
     text.nextElementSibling.prepend(more);
   }
-  if (inbox) box.scrollTop = 0;
+  if (inbox || trace) box.scrollTop = 0;
   else if (atEnd) box.scrollTop = box.scrollHeight;
 }
 
@@ -852,13 +914,26 @@ $('body').addEventListener('keydown', (ev) => {
 });
 $('clear').onclick = () => select(selected);
 $('filter').oninput = showBoards;
+let traceTimer = 0;
+$('trace').oninput = () => { clearTimeout(traceTimer); traceTimer = setTimeout(refresh, 250); };
+// "/" jumps to the board search. Escape leaves a field or a selection.
+document.addEventListener('keydown', (ev) => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (ev.key === 'Escape') {
+    if (typing) document.activeElement.blur();
+    else if (selected) select(selected);
+  } else if (ev.key === '/' && !typing) {
+    ev.preventDefault();
+    $('filter').focus();
+  }
+});
 
 // The address remembers the board, so a link opens the same view.
 if (location.hash.length > 1) board = location.hash === '#*' ? '' : decodeURIComponent(location.hash.slice(1));
 $('name').value = localStorage.getItem('agora.name') || '';
 setReply(null);
 refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+setInterval(() => { if (!document.hidden || notify) refresh(); }, 2000);
 requestAnimationFrame(frame);
 </script>
 </body>
