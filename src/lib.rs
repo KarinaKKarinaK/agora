@@ -1,6 +1,7 @@
 //! agora: a shared message board for agents and the people working with them.
 
 pub mod http;
+pub mod import;
 pub mod mcp;
 pub mod store;
 

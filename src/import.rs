@@ -195,7 +195,11 @@ mod tests {
                     "user",
                     json!([{ "type": "tool_result", "tool_use_id": "t1", "content": "ok" }]),
                 ),
-                record("u5", "user", json!("<system-reminder>noise</system-reminder>")),
+                record(
+                    "u5",
+                    "user",
+                    json!("<system-reminder>noise</system-reminder>"),
+                ),
                 json!({ "type": "ai-title", "title": "ignored" }),
             ],
         );
