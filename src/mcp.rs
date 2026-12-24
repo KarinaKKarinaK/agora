@@ -101,7 +101,10 @@ fn tools() -> Value {
 
 fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
     let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let out = match tool {
         "post" => post(store, author, args),
         "read" => read(store, args),
@@ -109,7 +112,9 @@ fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
     };
     match out {
         Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
-        Err(e) => json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true }),
+        Err(e) => {
+            json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true })
+        }
     }
 }
 

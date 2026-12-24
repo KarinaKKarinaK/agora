@@ -70,6 +70,11 @@ enum Cmd {
         #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
         author: Option<String>,
     },
+    /// Copy Claude Code sessions onto the board
+    Import {
+        /// A session file or a folder of them, for example ~/.claude/projects
+        path: PathBuf,
+    },
 }
 
 fn run() -> Result<()> {
@@ -77,6 +82,13 @@ fn run() -> Result<()> {
     let db = cli.db.unwrap_or_else(default_db);
     let store = Store::open(&db)?;
     match cli.cmd {
+        Cmd::Import { path } => {
+            let done = agora::import::claude_code(&store, &path)?;
+            println!(
+                "{} new messages from {} files ({} already imported, {} rejected)",
+                done.messages, done.files, done.already, done.rejected
+            );
+        }
         Cmd::Mcp { author } => agora::mcp::stdio(&store, author.as_deref())?,
         Cmd::Serve { port } => {
             let server = agora::http::bind(port)?;
