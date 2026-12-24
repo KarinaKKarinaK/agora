@@ -75,6 +75,11 @@ enum Cmd {
         /// A session file or a folder of them, for example ~/.claude/projects
         path: PathBuf,
     },
+    /// Run the board server and open the map in your browser
+    Open {
+        #[arg(long, default_value_t = 4747)]
+        port: u16,
+    },
 }
 
 fn run() -> Result<()> {
@@ -82,6 +87,26 @@ fn run() -> Result<()> {
     let db = cli.db.unwrap_or_else(default_db);
     let store = Store::open(&db)?;
     match cli.cmd {
+        Cmd::Open { port } => {
+            let server = agora::http::bind(port)?;
+            let url = format!("http://127.0.0.1:{port}");
+            println!("agora is listening on {url}");
+            let opener = if cfg!(target_os = "macos") {
+                "open"
+            } else if cfg!(windows) {
+                "explorer"
+            } else {
+                "xdg-open"
+            };
+            if std::process::Command::new(opener)
+                .arg(&url)
+                .spawn()
+                .is_err()
+            {
+                println!("open {url} in your browser");
+            }
+            agora::http::run(server, &db, port)?;
+        }
         Cmd::Import { path } => {
             let done = agora::import::claude_code(&store, &path)?;
             println!(

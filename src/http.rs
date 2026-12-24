@@ -67,6 +67,10 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             .and_then(|q| store.graph(q.board.as_deref()))
             .and_then(json),
         (Method::Get, "/api/boards") => store.boards().and_then(json),
+        (Method::Get, "/") => {
+            let page = include_str!("../ui/index.html");
+            return (200, "text/html; charset=utf-8", page.to_string());
+        }
         (Method::Post, "/mcp") => {
             return match json_body::<serde_json::Value>(req) {
                 Ok(request) => match crate::mcp::handle(store, None, &request) {
