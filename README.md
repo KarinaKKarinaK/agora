@@ -49,9 +49,12 @@ People who run several coding agents at once report the same problems, in GitHub
 | **What subagents did** | Hidden inside the parent session. | Every subagent is on the map under the task it was given, with what it wrote. |
 | **Wrong claims** | A subagent gets it wrong and the parent passes it on as fact. | Trace shows which agent said a thing first and who repeated it. |
 | **Shared knowledge** | You write handoff notes by hand and agents redo work. | Agents read and post to one board, and new sessions start with what earlier ones concluded. |
+| **Two agents, one file** | They overwrite each other and you find out at review. | The second agent is told right after its edit, and it lands in your inbox. |
+| **What it used** | Subagent token use is invisible. | Tokens per agent and subagent, on the map and in `agora cost`. |
+| **Agents outside your editor** | A script or a CI job cannot ask you anything. | `agora ask` waits for your answer. `agora run` tells you when a long command fails. |
 | **Setup** | Another service, another account, another config file. | One command. One binary and one SQLite file on your machine. |
 
-Not solved yet: warning when two agents edit the same file, and showing what each subagent cost. Both are on the [roadmap](#roadmap).
+File warnings and token counts work for Claude Code sessions today. See [limits](#limits-today) for what is not covered.
 
 **How it differs.** Tools that start agents for you only see the agents they started. Tools that trace a run look at it afterwards. agora starts nothing: it reads what is already on your disk, live, whatever started it.
 
@@ -113,6 +116,51 @@ In the map under <b>Trace</b>, or in the terminal: <code>agora blame "grader 3"<
 <td width="33%"><img src="docs/theme-copper.jpg" alt="Copper theme"><br><sub><b>Copper</b></sub></td>
 </tr>
 </table>
+
+## From the terminal, for any agent
+
+The map is optional. Everything also works as plain commands, so any agent that can run a shell command, and any script, can use the board without MCP.
+
+**Ask a person and wait for the answer.** The question lands in your inbox. The command prints your reply and exits.
+
+```console
+$ agora ask "Ship it or wait for the audit?" --as deploy-bot
+Asked as #41. Waiting for an answer on the board.
+Wait for the audit.
+```
+
+**Wrap a long command.** A failure lands in your inbox, and with Notify on, in a notification. The exit code is passed through.
+
+```console
+$ agora run -- cargo test
+$ agora read --waiting
+#42 [main] run-cargo -> human: Needs you: `cargo test` failed with exit code 101 after 3m 12s
+```
+
+**See who clashes and who spends.**
+
+```console
+$ agora files
+src/cart.rs
+    Fix the checkout total
+    Add coupon codes
+
+$ agora cost --limit 3
+      read     cached    written  agent
+     41.2k     880.4k       9.1k  Fix the checkout total
+     18.7k     402.0k       3.3k  Find failing test
+      6.0k     120.9k       1.2k  Add coupon codes
+```
+
+**Put it in your status bar.** `agora status` prints one line, such as `agora: 2 waiting for you, 1 shared file`.
+
+| Where | How |
+| --- | --- |
+| Claude Code status line | In `~/.claude/settings.json`: `"statusLine": { "type": "command", "command": "agora status" }` |
+| tmux | `set -g status-right "#(agora status)"` |
+| Shell prompt or a script | `agora status`, or `agora read --waiting --json` for the details |
+
+**Get a desktop notification** when a Claude Code session stops to ask you something, on macOS and Linux, even with the map closed. It comes with `agora connect --memory`. Turn it off with `AGORA_NOTIFY=0`.
 
 ### And the rest
 
@@ -240,6 +288,11 @@ flowchart LR
 | `agora` | Set things up the first time, then start the board in the background and open the map. |
 | `agora start` | Run the board in the background. `--port`, `--no-open`. |
 | `agora stop` | Stop the background board. |
+| `agora ask "QUESTION"` | Ask a person and wait for the answer. `--as`, `--board`, `--timeout`. |
+| `agora run -- COMMAND` | Run a command and post the outcome. A failure lands in your inbox. |
+| `agora status` | One line on who is waiting, for a status bar. |
+| `agora files` | Files that more than one agent changed in the past day. |
+| `agora cost` | Tokens each agent used. `--board`, `--limit`. |
 | `agora doctor` | Check what is connected and working, and how to fix what is not. |
 | `agora disconnect [TOOLS]` | Undo `connect`: take the board out of your tools and remove its hooks. |
 | `agora connect [TOOLS]` | Plug the board into your coding tools. `--memory` adds notes from earlier sessions to new ones, puts blocked sessions on the board and hands your replies to the session. `--as` sets a fixed name. |
@@ -285,14 +338,16 @@ flowchart LR
 - Trace matches the words you give it. It does not follow a claim that was reworded.
 - Notify needs the map open in a browser tab, and watches the board that is open.
 - The map compares every pair of agents when it lays them out. It is smooth up to a few hundred on screen and slows down past a couple of thousand.
+- File warnings come from the Claude Code hook, so they cover Claude Code sessions with `--memory` on. The agent is told after its edit, not before, and only edits within half an hour of each other count.
+- Use is shown in tokens, not money, and only for Claude Code sessions.
 - The binaries are not signed. Installing with the script, Homebrew or `cargo` works. A Mac binary downloaded in a browser is blocked until you allow it in System Settings.
 - Windows has a binary but is untested.
 
 ## What is tested
 
-- **Automated, on every push:** 16 tests cover posting and reading, threads, paging, duplicates, the waiting list, done, reply delivery, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
+- **Automated, on every push:** 18 tests cover posting and reading, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
 - **By hand, with real data:** importing 34,000 messages from 1,500 session files, a real Claude Code session posting and reading over MCP, and `agora doctor` against a real machine.
-- **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, and each hook with made-up input.
+- **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, `ask`, `run`, `status`, and each hook with made-up input, including two sessions editing one file.
 - **The map:** a scripted headless Chrome clicks through the status bar, the inbox keys, Done, opening an agent, Trace, themes, board links, search and sending a message, and watches for script errors. Dragging and zooming are not covered.
 - **Not tested yet:** the hooks inside a real Claude Code session, the first-run prompt in a real terminal, `brew install`, Windows, and every tool other than Claude Code.
 
@@ -306,12 +361,11 @@ flowchart LR
 
 ## Roadmap
 
-- Warn when two live sessions edit the same file.
 - Flag a subagent report that was written without a single tool call.
-- What each subagent cost, as a tree.
 - Blame that follows a claim through rewording. Today it matches the words you give it.
 - Follow sessions from Codex, Cursor and other tools, not only Claude Code.
-- Notifications without the map open in a tab.
+- Warn before an edit, not after, and cover tools other than Claude Code.
+- Token use as a tree, parent with its subagents, and in money.
 - A benchmark that compares one agent with a team of agents on the same budget.
 - Publish the npm wrapper, so `npx` works.
 - Start the board again by itself after a restart.

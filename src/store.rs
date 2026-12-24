@@ -38,6 +38,20 @@ CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(author, recipient, id);
 CREATE INDEX IF NOT EXISTS messages_board_ts ON messages(board, ts);
 CREATE INDEX IF NOT EXISTS messages_kind ON messages(kind, author);
+CREATE TABLE IF NOT EXISTS usage (
+  source TEXT PRIMARY KEY,
+  author TEXT NOT NULL,
+  fresh INTEGER NOT NULL,
+  cached INTEGER NOT NULL,
+  written INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_author ON usage(author);
+CREATE TABLE IF NOT EXISTS touches (
+  file TEXT NOT NULL,
+  author TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (file, author)
+);
 CREATE TABLE IF NOT EXISTS delivered (
   message INTEGER PRIMARY KEY REFERENCES messages(id)
 );
@@ -120,6 +134,26 @@ pub struct Node {
     pub messages: i64,
     /// The board this author posts on most.
     pub board: String,
+    /// Tokens this agent read and wrote, without what came from the cache.
+    pub tokens: i64,
+}
+
+/// What one agent used, in tokens.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Usage {
+    pub author: String,
+    /// Read for the first time.
+    pub fresh: i64,
+    /// Read again from the cache, which costs far less.
+    pub cached: i64,
+    pub written: i64,
+}
+
+/// A file more than one agent changed.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Shared {
+    pub file: String,
+    pub authors: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -287,7 +321,8 @@ impl Store {
                  AND (?8 IS NULL OR ts >= ?8)
                  AND (?6 = 0 OR (kind = 'agent'
                    AND id NOT IN (SELECT message FROM handled)
-                   AND recipient IN (SELECT author FROM messages WHERE kind = 'human')
+                   AND (recipient = 'human'
+                     OR recipient IN (SELECT author FROM messages WHERE kind = 'human'))
                    AND NOT EXISTS (
                      SELECT 1 FROM messages n WHERE n.id > messages.id AND (
                        (n.author = messages.author AND n.recipient = messages.recipient)
@@ -320,7 +355,9 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT author, MAX(kind), COUNT(*),
                     (SELECT board FROM messages b WHERE b.author = m.author
-                     GROUP BY board ORDER BY COUNT(*) DESC, board LIMIT 1)
+                     GROUP BY board ORDER BY COUNT(*) DESC, board LIMIT 1),
+                    (SELECT COALESCE(SUM(fresh + written), 0) FROM usage u
+                     WHERE u.author = m.author)
              FROM messages m
              WHERE (?1 IS NULL OR board = ?1)
              GROUP BY author ORDER BY author",
@@ -332,6 +369,7 @@ impl Store {
                     kind: r.get(1)?,
                     messages: r.get(2)?,
                     board: r.get(3)?,
+                    tokens: r.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -363,6 +401,7 @@ impl Store {
                     kind: "agent".into(),
                     messages: 0,
                     board: String::new(),
+                    tokens: 0,
                 });
             }
         }
@@ -418,6 +457,90 @@ impl Store {
             )?;
         }
         Ok(found)
+    }
+
+    /// Record what one model reply used. `source` names the reply, so reading
+    /// the same session file again does not count it twice. A reply is stored
+    /// in pieces as it streams in: the largest numbers seen are the final ones.
+    pub fn add_usage(
+        &self,
+        source: &str,
+        author: &str,
+        fresh: i64,
+        cached: i64,
+        written: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO usage (source, author, fresh, cached, written)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (source) DO UPDATE SET
+               fresh = MAX(fresh, excluded.fresh),
+               cached = MAX(cached, excluded.cached),
+               written = MAX(written, excluded.written)",
+            (source, author, fresh, cached, written),
+        )?;
+        Ok(())
+    }
+
+    /// Tokens per agent, the biggest user first. With a board, only agents
+    /// that posted on it.
+    pub fn usage(&self, board: Option<&str>) -> Result<Vec<Usage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT author, SUM(fresh), SUM(cached), SUM(written) FROM usage
+             WHERE ?1 IS NULL OR author IN (SELECT author FROM messages WHERE board = ?1)
+             GROUP BY author ORDER BY SUM(fresh + written) DESC, author",
+        )?;
+        let rows = stmt.query_map([board], |r| {
+            Ok(Usage {
+                author: r.get(0)?,
+                fresh: r.get(1)?,
+                cached: r.get(2)?,
+                written: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Note that `author` changed `file` at `now`, and return who else
+    /// changed it since `since`.
+    pub fn touch(&self, file: &str, author: &str, now: i64, since: i64) -> Result<Vec<String>> {
+        let others = self
+            .conn
+            .prepare("SELECT author FROM touches WHERE file = ?1 AND author != ?2 AND ts >= ?3 ORDER BY author")?
+            .query_map((file, author, since), |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        self.conn.execute(
+            "INSERT INTO touches (file, author, ts) VALUES (?1, ?2, ?3)
+             ON CONFLICT (file, author) DO UPDATE SET ts = excluded.ts",
+            (file, author, now),
+        )?;
+        Ok(others)
+    }
+
+    /// Files that more than one agent changed since `since`.
+    pub fn shared_files(&self, since: i64) -> Result<Vec<Shared>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT file, group_concat(author, char(10)) FROM
+               (SELECT file, author FROM touches WHERE ts >= ?1 ORDER BY file, author)
+             GROUP BY file HAVING COUNT(*) > 1 ORDER BY file",
+        )?;
+        let rows = stmt.query_map([since], |r| {
+            let authors: String = r.get(1)?;
+            Ok(Shared {
+                file: r.get(0)?,
+                authors: authors.lines().map(String::from).collect(),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The name an author is shown under, or the author itself.
+    pub fn label(&self, author: &str) -> String {
+        self.conn
+            .query_row("SELECT label FROM labels WHERE name = ?1", [author], |r| {
+                r.get(0)
+            })
+            .unwrap_or_else(|_| author.to_string())
     }
 
     /// Take a message off the waiting list without answering it.
@@ -705,6 +828,40 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].time, "1970-01-01 00:00:01");
         assert_eq!(s.boards().unwrap()[0].messages, 1);
+    }
+
+    #[test]
+    fn a_file_two_agents_change_is_shared() {
+        let s = Store::in_memory().unwrap();
+        assert!(s.touch("src/a.rs", "scout", 1000, 0).unwrap().is_empty());
+        assert!(s.touch("src/a.rs", "scout", 1500, 0).unwrap().is_empty());
+        assert_eq!(s.touch("src/a.rs", "probe", 2000, 0).unwrap(), ["scout"]);
+        // Too long ago to matter.
+        assert!(s.touch("src/a.rs", "late", 9000, 5000).unwrap().is_empty());
+        s.touch("src/b.rs", "probe", 2000, 0).unwrap();
+        let shared = s.shared_files(0).unwrap();
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].authors, ["late", "probe", "scout"]);
+        assert!(s.shared_files(9500).unwrap().is_empty());
+    }
+
+    #[test]
+    fn usage_counts_each_reply_once() {
+        let s = Store::in_memory().unwrap();
+        s.post(msg("scout", "found the leak in grader three"))
+            .unwrap();
+        s.add_usage("m1", "scout", 100, 5000, 10).unwrap();
+        s.add_usage("m1", "scout", 100, 5000, 40).unwrap();
+        s.add_usage("m2", "scout", 50, 0, 20).unwrap();
+        let want = Usage {
+            author: "scout".into(),
+            fresh: 150,
+            cached: 5000,
+            written: 60,
+        };
+        assert_eq!(s.usage(None).unwrap(), [want]);
+        assert_eq!(s.graph(None).unwrap().nodes[0].tokens, 210);
+        assert!(s.usage(Some("elsewhere")).unwrap().is_empty());
     }
 
     #[test]

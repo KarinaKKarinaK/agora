@@ -1,6 +1,6 @@
 {
   "name": "agora-board",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One board for every AI coding agent you run. See what they are doing and answer the ones waiting on you.",
   "bin": { "agora": "bin/agora.js" },
   "files": ["bin/agora.js"],

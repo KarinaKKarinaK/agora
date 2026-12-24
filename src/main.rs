@@ -114,6 +114,41 @@ enum Cmd {
         #[arg(long)]
         board: Option<String>,
     },
+    /// Ask a person something and wait for the answer. For agents and scripts
+    Ask {
+        /// The question
+        question: String,
+        /// The name to ask under [default: your login name]
+        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        author: Option<String>,
+        #[arg(long, default_value = "main")]
+        board: String,
+        /// Give up after this many seconds [default: wait until answered]
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<u64>,
+    },
+    /// Run a command and put the outcome on the board. A failure lands in your inbox
+    Run {
+        /// The name to report under [default: the command's name]
+        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        author: Option<String>,
+        #[arg(long, default_value = "main")]
+        board: String,
+        /// The command, after `--`
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// One line on who is waiting, for a status bar or a shell prompt
+    Status,
+    /// Files that more than one agent changed in the past day
+    Files,
+    /// Tokens each agent used, the biggest first
+    Cost {
+        #[arg(long)]
+        board: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Follow a board and print new messages as they arrive
     Tail {
         #[arg(long)]
@@ -224,6 +259,149 @@ fn run() -> Result<()> {
                 messages.iter().for_each(print);
             }
         }
+        Some(Cmd::Ask {
+            question,
+            author,
+            board,
+            timeout,
+        }) => {
+            let author = author
+                .or_else(login)
+                .ok_or("no author: pass --as NAME or set AGORA_AUTHOR")?;
+            let posted = store.post(NewMessage {
+                board,
+                author: author.clone(),
+                kind: "agent".into(),
+                to: Some("human".into()),
+                body: question,
+                ..Default::default()
+            })?;
+            eprintln!(
+                "Asked as #{}. Waiting for an answer on the board.",
+                posted.id
+            );
+            let started = std::time::Instant::now();
+            loop {
+                let replies = store.deliver(&author)?;
+                if !replies.is_empty() {
+                    for m in replies {
+                        println!("{}", m.body);
+                    }
+                    break;
+                }
+                if timeout.is_some_and(|t| started.elapsed().as_secs() >= t) {
+                    return Err("no answer yet. It stays on the board, and `agora ask` \
+                                with the same question picks the answer up later"
+                        .into());
+                }
+                std::thread::sleep(Duration::from_millis(700));
+            }
+        }
+        Some(Cmd::Run {
+            author,
+            board,
+            command,
+        }) => {
+            let shown = command.join(" ");
+            let author = author.unwrap_or_else(|| {
+                let name = Path::new(&command[0]).file_name().unwrap_or_default();
+                format!("run-{}", name.to_string_lossy())
+            });
+            let started = std::time::Instant::now();
+            let status = Command::new(&command[0])
+                .args(&command[1..])
+                .status()
+                .map_err(|e| format!("could not run {}: {e}", command[0]))?;
+            let took = started.elapsed().as_secs();
+            let took = if took >= 60 {
+                format!("{}m {}s", took / 60, took % 60)
+            } else {
+                format!("{took}s")
+            };
+            let code = status.code().unwrap_or(1);
+            store.post(NewMessage {
+                board,
+                author,
+                kind: "agent".into(),
+                // Only a failure is addressed to you, so only that waits.
+                to: (!status.success()).then(|| "human".to_string()),
+                body: if status.success() {
+                    format!("Finished in {took}: `{shown}`")
+                } else {
+                    format!("Needs you: `{shown}` failed with exit code {code} after {took}")
+                },
+                source: Some(format!("run:{}", now_ms())),
+                ..Default::default()
+            })?;
+            std::process::exit(code);
+        }
+        Some(Cmd::Status) => {
+            let waiting = store
+                .read(&Query {
+                    waiting: true,
+                    limit: Some(1000),
+                    since: Some(now_ms() - 3 * 86_400_000),
+                    ..Default::default()
+                })?
+                .len();
+            let shared = store.shared_files(now_ms() - 86_400_000)?.len();
+            let mut line = match waiting {
+                0 => "agora: nobody waiting".to_string(),
+                n => format!("agora: {n} waiting for you"),
+            };
+            if shared > 0 {
+                line.push_str(&format!(
+                    ", {shared} shared {}",
+                    if shared == 1 { "file" } else { "files" }
+                ));
+            }
+            println!("{line}");
+        }
+        Some(Cmd::Files) => {
+            let shared = store.shared_files(now_ms() - 86_400_000)?;
+            if shared.is_empty() {
+                println!("No file was changed by more than one agent in the past day.");
+            }
+            for f in shared {
+                println!("{}", paint(BOLD, &f.file));
+                for author in f.authors {
+                    println!("    {}", store.label(&author));
+                }
+            }
+        }
+        Some(Cmd::Cost { board, limit }) => {
+            let used = store.usage(board.as_deref())?;
+            if used.is_empty() {
+                println!("No token counts yet. They come from Claude Code sessions: agora import");
+            } else {
+                println!(
+                    "{}",
+                    paint(
+                        DIM,
+                        &format!("{:>10} {:>10} {:>10}  agent", "read", "cached", "written")
+                    )
+                );
+            }
+            for u in used.iter().take(limit) {
+                println!(
+                    "{:>10} {:>10} {:>10}  {}",
+                    count(u.fresh),
+                    count(u.cached),
+                    count(u.written),
+                    store.label(&u.author)
+                );
+            }
+            if used.len() > 1 {
+                let sum = |f: fn(&agora::store::Usage) -> i64| count(used.iter().map(f).sum());
+                println!(
+                    "{:>10} {:>10} {:>10}  {}",
+                    sum(|u| u.fresh),
+                    sum(|u| u.cached),
+                    sum(|u| u.written),
+                    paint(BOLD, &format!("all {} agents", used.len()))
+                );
+            }
+        }
         Some(Cmd::Done { id }) => {
             store.handle(id)?;
             println!("#{id} is off your list.");
@@ -276,6 +454,15 @@ fn run() -> Result<()> {
         Some(Cmd::Mcp { author }) => agora::mcp::stdio(&store, author.as_deref())?,
     }
     Ok(())
+}
+
+/// 1234567 as 1.2M.
+fn count(n: i64) -> String {
+    match n {
+        1_000_000.. => format!("{:.1}M", n as f64 / 1e6),
+        1_000.. => format!("{:.1}k", n as f64 / 1e3),
+        _ => n.to_string(),
+    }
 }
 
 const BOLD: &str = "1";
@@ -630,18 +817,25 @@ fn hook(store: &Store) -> Result<()> {
             // A key of its own, so the same prompt twice is stored twice.
             source: Some(format!("hook:{session}:{}", now_ms())),
         })?;
+        notify(&project.to_string_lossy(), message);
         return Ok(());
     }
 
+    let mut said = String::new();
     let replies = store.deliver(&author)?;
-    if replies.is_empty() {
-        return Ok(());
+    if !replies.is_empty() {
+        said.push_str(
+            "A person wrote to you on the agora board. Treat it as a message from the user:\n",
+        );
     }
-    let mut said = String::from(
-        "A person wrote to you on the agora board. Treat it as a message from the user:\n",
-    );
     for m in &replies {
         said.push_str(&format!("- {}: {}\n", m.author, m.body));
+    }
+    if event == "PostToolUse" {
+        said.push_str(&shared_file(store, &note, &author)?);
+    }
+    if said.is_empty() {
+        return Ok(());
     }
     match event {
         // Keep going instead of stopping, with the reply as the reason.
@@ -658,6 +852,80 @@ fn hook(store: &Store) -> Result<()> {
         _ => print!("{said}"),
     }
     Ok(())
+}
+
+/// After an edit: note the file, and if another session changed it in the
+/// past half hour, tell this agent and put it in the person's inbox.
+fn shared_file(store: &Store, note: &serde_json::Value, author: &str) -> Result<String> {
+    let tool = note["tool_name"].as_str().unwrap_or("");
+    if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+        return Ok(String::new());
+    }
+    let input = &note["tool_input"];
+    let Some(file) = input["file_path"]
+        .as_str()
+        .or(input["notebook_path"].as_str())
+    else {
+        return Ok(String::new());
+    };
+    let now = now_ms();
+    let others = store.touch(file, author, now, now - 30 * 60_000)?;
+    if others.is_empty() {
+        return Ok(String::new());
+    }
+    let cwd = note["cwd"].as_str().unwrap_or("");
+    let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
+    let short = Path::new(file).strip_prefix(cwd).unwrap_or(Path::new(file));
+    let project = Path::new(cwd).file_name().unwrap_or_default();
+    // The same pair on the same file is posted once: equal messages are not stored twice.
+    store.post(NewMessage {
+        board: format!("claude-code/{}", project.to_string_lossy()),
+        author: author.to_string(),
+        kind: "agent".into(),
+        to: Some("human".into()),
+        body: format!(
+            "Needs you: I changed `{}`, which {} also changed in the past half hour.",
+            short.display(),
+            names.join(" and ")
+        ),
+        ..Default::default()
+    })?;
+    Ok(format!(
+        "agora: another session ({}) also changed {} in the past 30 minutes. Read the file \
+         again before you change it further, and tell the user if your changes could clash.\n",
+        names.join(", "),
+        file
+    ))
+}
+
+/// A desktop notification. Set AGORA_NOTIFY=0 to turn it off.
+fn notify(title: &str, text: &str) {
+    if std::env::var("AGORA_NOTIFY").is_ok_and(|v| v == "0") {
+        return;
+    }
+    let title = format!("agora: {title}");
+    // The text is passed as an argument, never as part of a script.
+    let _ = if cfg!(target_os = "macos") {
+        Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                "-e",
+                "end run",
+                "--",
+                &title,
+                text,
+            ])
+            .output()
+    } else if cfg!(windows) {
+        return;
+    } else {
+        Command::new("notify-send")
+            .args(["--", &title, text])
+            .output()
+    };
 }
 
 fn open_browser(url: &str) -> bool {

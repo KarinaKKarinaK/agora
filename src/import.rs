@@ -84,6 +84,7 @@ pub fn sync(store: &Store, path: &Path, seen: &mut HashMap<PathBuf, u64>) -> Res
                     }
                     continue;
                 }
+                count_usage(store, &record)?;
                 let Some(message) = to_message(store, &record)? else {
                     continue;
                 };
@@ -149,6 +150,29 @@ fn label_subagent(store: &Store, path: &Path) -> Result<()> {
     let task = meta["description"].as_str().unwrap_or("").trim();
     let kind = meta["agentType"].as_str().unwrap_or("").trim();
     store.set_label(&subagent(id), if task.is_empty() { kind } else { task })
+}
+
+/// Each model reply says how many tokens it took. Keep that per agent.
+fn count_usage(store: &Store, r: &Value) -> Result<()> {
+    let usage = &r["message"]["usage"];
+    let (Some(id), Some(session)) = (r["message"]["id"].as_str(), r["sessionId"].as_str()) else {
+        return Ok(());
+    };
+    if r["type"] != "assistant" || !usage.is_object() {
+        return Ok(());
+    }
+    let n = |key: &str| usage[key].as_i64().unwrap_or(0);
+    let author = match r["agentId"].as_str() {
+        Some(id) => subagent(id),
+        None => session_agent(session),
+    };
+    store.add_usage(
+        id,
+        &author,
+        n("input_tokens") + n("cache_creation_input_tokens"),
+        n("cache_read_input_tokens"),
+        n("output_tokens"),
+    )
 }
 
 fn to_message(store: &Store, r: &Value) -> Result<Option<NewMessage>> {
@@ -276,7 +300,11 @@ mod tests {
             ],
         );
         let mut ask = record("s1", "user", json!("Find the failing test."));
+        let usage = json!({ "input_tokens": 10, "cache_creation_input_tokens": 5,
+            "cache_read_input_tokens": 900, "output_tokens": 7 });
         let mut answer = record("s2", "assistant", json!("test_parse fails on empty input."));
+        answer["message"]["id"] = json!("msg_1");
+        answer["message"]["usage"] = usage;
         for r in [&mut ask, &mut answer] {
             r["agentId"] = json!("abcdef0123456789");
             r["isSidechain"] = json!(true);
@@ -327,6 +355,17 @@ mod tests {
             ]
         );
         assert!(s.graph(Some("elsewhere")).unwrap().labels.is_empty());
+
+        let used = s.usage(None).unwrap();
+        assert_eq!(
+            (
+                &*used[0].author,
+                used[0].fresh,
+                used[0].cached,
+                used[0].written
+            ),
+            ("subagent-abcdef01", 15, 900, 7)
+        );
 
         let all = s.read(&Query::default()).unwrap();
         assert_eq!(all[0].time, "2026-01-02 03:04:05");
