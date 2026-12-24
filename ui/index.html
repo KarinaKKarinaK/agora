@@ -37,7 +37,7 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 .grain {
   position: fixed; inset: 0; pointer-events: none; opacity: 0.55;
   background: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%);
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
@@ -428,7 +428,7 @@ function setGraph(g) {
       node = { x: 0, y: 0, vx: 0, vy: 0, lit: 1, grow: 0, lift: 0 };
       fresh.push(node);
     }
-    next.set(n.id, Object.assign(node, n, { r: Math.min(30, 4.5 + 1.9 * Math.sqrt(n.messages)) }));
+    next.set(n.id, Object.assign(node, n, { r: Math.min(22, 3.5 + 1.35 * Math.sqrt(n.messages)) }));
   }
   byId = next;
   nodes = [...next.values()];
@@ -548,9 +548,9 @@ function draw() {
     e.hot = smooth ? toward(e.hot, hot, 0.14) : hot;
     const ax = e.a.px, ay = e.a.py, bx = e.b.px, by = e.b.py;
     const seen = Math.min(e.a.lit, e.b.lit) * Math.min(e.a.grow, e.b.grow);
-    const base = Math.min(0.36, 0.13 + Math.log2(1 + e.n) * 0.035);
+    const base = Math.min(0.3, 0.1 + Math.log2(1 + e.n) * 0.03);
     ctx.strokeStyle = `rgba(${INK}, ${(base + e.hot * 0.45) * seen})`;
-    ctx.lineWidth = (0.8 + Math.log2(1 + e.n) * 0.35) * thin;
+    ctx.lineWidth = (0.5 + Math.log2(1 + e.n) * 0.2) * thin;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
@@ -570,23 +570,37 @@ function draw() {
     const human = n.kind === 'human';
     const x = n.px, y = n.py, r = n.pr, tone = human ? BLUE : board ? INK : toneOf(n.board);
     ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
-    if (r * k < 3.5) {
+    if (r * k < 2.5) {
       ctx.fillStyle = `rgba(${tone}, 0.75)`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
     } else {
-      // A see-through disc with a fine rim. It is painted over the
+      // A hairline ring with a small core. The ring is painted over the
       // background colour first, so lines end at its edge.
       ctx.fillStyle = '#0a0a0b';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 6.283);
       ctx.fill();
-      ctx.fillStyle = `rgba(${tone}, ${human ? 0.92 : 0.2 + 0.2 * n.lift})`;
+      ctx.fillStyle = `rgba(${tone}, ${0.07 + 0.14 * n.lift})`;
       ctx.fill();
-      ctx.strokeStyle = `rgba(${tone}, 0.9)`;
-      ctx.lineWidth = 1.1 * thin;
+      ctx.strokeStyle = `rgba(${tone}, 0.85)`;
+      ctx.lineWidth = 0.9 * thin;
       ctx.stroke();
+      ctx.fillStyle = `rgb(${tone})`;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.3 * thin, r * (human ? 0.5 : 0.24)), 0, 6.283);
+      ctx.fill();
+      if (r > 11) {
+        // Busy agents get a second, dashed ring.
+        ctx.strokeStyle = `rgba(${tone}, 0.3)`;
+        ctx.lineWidth = 0.8 * thin;
+        ctx.setLineDash([1.5, 3.5]);
+        ctx.beginPath();
+        ctx.arc(x, y, r + 5, 0, 6.283);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
     if (n.lift > 0.02) {
       ctx.strokeStyle = `rgba(241, 242, 246, ${0.9 * n.lift})`;
@@ -598,9 +612,9 @@ function draw() {
     if (waitingBy.has(n.id)) {
       // Waiting on a person: a green ring.
       ctx.strokeStyle = `rgb(${GREEN})`;
-      ctx.lineWidth = 1.6 * thin;
+      ctx.lineWidth = 1.1 * thin;
       ctx.beginPath();
-      ctx.arc(x, y, r + 3.5 * thin, 0, 6.283);
+      ctx.arc(x, y, r + 3 * thin, 0, 6.283);
       ctx.stroke();
     }
     const wanted = n.lift > 0.5 || r * k > 9 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
@@ -609,14 +623,14 @@ function draw() {
 
   // Names go on last, with a dark edge, so nothing covers them.
   ctx.globalAlpha = 1;
-  ctx.font = `${10.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+  ctx.font = `${9.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
   ctx.strokeStyle = 'rgba(7, 7, 8, 0.9)';
   for (const n of named) {
     const strong = n.lift > 0.5;
     const text = cut(nameOf(n.id), strong ? 60 : 26);
-    const y = n.py + n.pr + 15 / k;
+    const y = n.py + n.pr + 14 / k;
     ctx.globalAlpha = Math.min(1, n.grow * n.lit);
     ctx.strokeText(text, n.px, y);
     ctx.fillStyle = strong ? '#f1f2f6' : `rgba(${INK}, 0.78)`;
