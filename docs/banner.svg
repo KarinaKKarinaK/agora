@@ -35,9 +35,9 @@
     <text x="88" y="336" font-size="20" fill="#868a91">See what they are doing. Answer the ones waiting on you.</text>
     <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
       <rect x="88" y="370" width="150" height="38" rx="9" fill="#f4f5f6"/>
-      <text x="163" y="394" text-anchor="middle" fill="#0a0b0c">agora connect</text>
+      <text x="163" y="394" text-anchor="middle" fill="#0a0b0c">$ agora</text>
       <rect x="250.5" y="370.5" width="124" height="37" rx="9" fill="#141518" stroke="#fff" stroke-opacity="0.1"/>
-      <text x="312" y="394" text-anchor="middle" fill="#c9ccd1">agora open</text>
+      <text x="312" y="394" text-anchor="middle" fill="#c9ccd1">one command</text>
     </g>
   </g>
 </svg>
