@@ -67,6 +67,12 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             .and_then(|q| store.graph(q.board.as_deref()))
             .and_then(json),
         (Method::Get, "/api/boards") => store.boards().and_then(json),
+        (Method::Get, "/api/files") => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64);
+            store.shared_files(now - 86_400_000).and_then(json)
+        }
         (Method::Get, "/api/version") => store.version().and_then(json),
         (Method::Post, "/api/handled") => json_body::<serde_json::Value>(req)
             .and_then(|v| match v["id"].as_i64() {

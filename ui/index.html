@@ -323,11 +323,13 @@ async function refresh() {
       board = boards.length > 1 ? boards[0].name : '';
       setReply(null);
     }
-    const [graph, all, wait] = await Promise.all([
+    const [graph, all, wait, clashes] = await Promise.all([
       api('/api/graph?' + qs({ board })),
       api('/api/messages?' + qs({ board, agent: selected, limit: 200 })),
       api('/api/messages?' + qs({ board, waiting: 1, since: Date.now() - 3 * 864e5, limit: 200 })),
+      api('/api/files'),
     ]);
+    files = clashes;
     waiting = wait;
     waitingBy = new Set(wait.map((m) => m.author));
     // Open on what needs the person, when anything does.
@@ -401,6 +403,9 @@ function pick(name) {
   refresh();
 }
 
+// Files more than one agent changed in the past day, on any board.
+let files = [];
+
 function showStats() {
   const people = nodes.filter((n) => n.kind === 'human').length;
   const agents = nodes.length - people;
@@ -437,6 +442,7 @@ function showStats() {
     stat(agents, plural(agents, 'agent'), 'Read what the agents wrote', () => setMode('all')),
     stat(people, plural(people, 'person', 'people'), 'Find the person on the map', () => { if (person && selected !== person.id) select(person.id); }),
     stat(total, plural(total, 'message'), 'Read every message here', () => setMode('all')),
+    ...(files.length ? [stat(files.length, plural(files.length, 'shared file'), 'Files more than one agent changed in the past day', () => setMode('files'))] : []),
     bell,
     needs,
   );
@@ -1002,13 +1008,13 @@ function tokensOf(id) {
 }
 
 function showMessages(list) {
-  const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace';
+  const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace', clash = !selected && mode === 'files';
   $('trace').hidden = !trace;
   const count = `${list.length === 200 ? 'Latest 200' : list.length} ${plural(list.length, 'message')}`;
-  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
+  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : clash ? 'Shared Files' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count + tokensOf(selected)
-    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : count;
+    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
     const button = el('button', mode === id ? 'on' : '', text);
@@ -1017,7 +1023,23 @@ function showMessages(list) {
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'));
+  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+
+  if (clash) {
+    shown = '';
+    $('messages').replaceChildren(...files.map((f) => {
+      const item = el('article');
+      const head = el('header');
+      const name = el('span', 'who agent', f.file.split('/').pop());
+      head.append(name);
+      const foot = el('footer');
+      for (const who of f.authors) foot.append(person(who, ''));
+      item.append(head, el('div', 'text', f.file), foot);
+      return item;
+    }));
+    if (!files.length) $('messages').replaceChildren(el('div', 'empty', 'No file was changed by more than one agent in the past day.'));
+    return;
+  }
 
   const key = [board, selected, mode, $('trace').value, list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
   if (key === shown) return;
