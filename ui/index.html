@@ -8,8 +8,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230c0c0d'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root {
-  --c-bg: 7, 7, 8; --c-ink: 214, 217, 222; --c-accent: 143, 227, 136; --c-person: 130, 170, 255; --on: #06130a;
-  --grain: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%); --grain-o: 0.55;
+  --c-bg: 7, 7, 8; --c-ink: 214, 217, 222; --c-accent: 190, 238, 150; --c-person: 130, 170, 255; --on: #06130a;
+  --grain: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%); --grain-o: 0.4;
   --bg: rgb(var(--c-bg)); --panel: rgba(11, 11, 13, 0.9); --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.085);
   --ink: #c9ccd1; --bright: #f4f5f6; --muted: #868a91; --faint: #55585e;
   --blue: rgb(var(--c-person)); --cyan: #86e1fc; --green: rgb(var(--c-accent));
@@ -18,7 +18,7 @@
   /* Corner radii are scaled up where the browser can draw continuous
      corners, because those look tighter at the same radius. */
   --k: 1;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --sans: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-theme="navy"] {
@@ -39,7 +39,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+body { background: linear-gradient(205deg, rgba(var(--c-accent), 0.07), transparent 42%), var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 3px solid rgba(var(--c-accent), 0.45); outline-offset: 1px; }
@@ -52,6 +52,8 @@ button { cursor: default; background: none; border: 0; padding: 0; }
   position: fixed; inset: 0; pointer-events: none; opacity: var(--grain-o); background: var(--grain);
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -4.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+/* The noise tile is drawn at half size, which makes the grain finer. */
+.grain { -webkit-mask-size: 130px 130px; mask-size: 130px 130px; }
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 /* Panels: a slightly lighter fill and a hairline. */
@@ -208,6 +210,10 @@ textarea {
 #stats button { font: inherit; text-transform: inherit; letter-spacing: inherit; }
 #notify { height: 26px; padding: 0 10px; border-radius: calc(6px * var(--k)); border: 1px solid var(--line); color: var(--muted); }
 #notify:hover { color: var(--bright); }
+.looks { display: flex; gap: 2px; }
+.looks button { height: 26px; padding: 0 10px; border-radius: calc(6px * var(--k)); color: var(--muted); cursor: pointer; }
+.looks button:hover { color: var(--bright); }
+.looks button.on { background: var(--fill); color: var(--bright); }
 #notify.on { color: var(--green); }
 #needs { font-weight: 500; }
 #stats #needs b { color: inherit; font-weight: 600; }
@@ -217,7 +223,7 @@ textarea {
 #themes span { flex: 1; }
 #themes button { width: 16px; height: 16px; border-radius: 50%; cursor: pointer; border: 1px solid var(--line); }
 #themes button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--muted); }
-#themes [data-t="graphite"] { background: linear-gradient(135deg, #1a1b1d 50%, #8fe388 50%); }
+#themes [data-t="graphite"] { background: linear-gradient(135deg, #1a1b1d 50%, #beee96 50%); }
 #themes [data-t="navy"] { background: linear-gradient(135deg, #1f2133 50%, #82aaff 50%); }
 #themes [data-t="copper"] { background: linear-gradient(135deg, #2a1810 50%, #e0a37c 50%); }
 article.ask { box-shadow: inset 2px 0 0 var(--green); }
@@ -244,6 +250,13 @@ article footer .reply ~ button { margin-left: 0; }
   #panel { left: 12px; width: auto; top: 54%; }
   .tips { display: none; }
 }
+/* Lighter type and pill buttons. */
+h2 { font-size: 19px; font-weight: 400; letter-spacing: -0.025em; }
+.brand b { font-weight: 500; letter-spacing: -0.02em; }
+#welcome h3 { font-weight: 400; letter-spacing: -0.02em; }
+.who, .text strong, .text h4, th, #about .use b { font-weight: 500; }
+#needs, .send, #notify, #clear, #tabs, #tabs button, .looks button, #filter, #name, #trace { border-radius: 999px; }
+.send, #needs { font-weight: 500; }
 </style>
 </head>
 <body>
@@ -268,7 +281,7 @@ article footer .reply ~ button { margin-left: 0; }
 <div id="stats" class="panel"></div>
 <div class="tips">
   <span><i class="agent"></i>Agent</span><span><i class="human"></i>Person</span><span><i class="wait"></i>Waiting for a person</span>
-  <span class="keys">J K move · R reply · D done · / search</span>
+  <span class="keys">J K move · R reply · D done · T timeline · / search</span>
 </div>
 <section id="welcome" class="panel" hidden>
   <h3>Your board is empty</h3>
@@ -312,6 +325,9 @@ let nodes = [], edges = [], byId = new Map(), labels = {};
 let alpha = 0, dirty = true, auto = true, snap = true, now = 0;
 let view = { x: 0, y: 0, k: 1 }, goal = { x: 0, y: 0, k: 1 }, cx = 0, cy = 0;
 let dragging = null, panning = null, down = null, moved = false, hover = null;
+// Two looks for the same board: the map, and a timeline with a row per agent.
+let look = localStorage.getItem('agora.look') === 'timeline' ? 'timeline' : 'map';
+let line = [], span = null, rows = [], scale = null, trail = new Set();
 
 async function api(path, body) {
   const post = body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -348,7 +364,7 @@ async function refresh() {
       board = boards.length > 1 ? boards[0].name : '';
       setReply(null);
     }
-    const [graph, all, wait, clashes, asking, todo, page] = await Promise.all([
+    const [graph, all, wait, clashes, asking, todo, page, past] = await Promise.all([
       api('/api/graph?' + qs({ board })),
       api('/api/messages?' + qs({ board, agent: selected, limit: 200 })),
       api('/api/messages?' + qs({ board, waiting: 1, since: Date.now() - 3 * 864e5, limit: 200 })),
@@ -356,12 +372,14 @@ async function refresh() {
       api('/api/approvals'),
       api('/api/tasks?board=' + encodeURIComponent(board || '')),
       selected ? api('/api/agent?id=' + encodeURIComponent(selected)) : null,
+      look === 'timeline' ? api('/api/messages?' + qs({ board, limit: 1000 })) : [],
     ]);
     if (mine !== fetching) return;
     files = clashes;
     requests = new Map(asking.map((a) => [a.id, a]));
     tasks = todo;
     profile = page;
+    line = past;
     waiting = wait;
     waitingBy = new Set(wait.map((m) => m.author));
     // Open on what needs the person, when anything does.
@@ -429,6 +447,7 @@ function pick(name) {
   selected = null;
   mode = null;
   told = null;
+  span = null;
   auto = snap = true;
   setReply(null);
   showBoards();
@@ -472,6 +491,14 @@ function showStats() {
   bell.type = 'button';
   bell.title = 'Tell me when an agent on this board starts waiting, while this tab is in the background';
   bell.onclick = toggleNotify;
+  const looks = el('span', 'looks');
+  for (const [id, word] of [['map', 'Map'], ['timeline', 'Timeline']]) {
+    const b = el('button', look === id ? 'on' : '', word);
+    b.type = 'button';
+    b.title = id === 'map' ? 'Who talks to whom' : 'A row per agent, a tick per message (T)';
+    b.onclick = () => setLook(id);
+    looks.append(b);
+  }
   $('stats').replaceChildren(
     el('span', 'live', 'Live'),
     where,
@@ -479,6 +506,7 @@ function showStats() {
     stat(people, plural(people, 'person', 'people'), 'Find the person on the map', () => { if (person && selected !== person.id) select(person.id); }),
     stat(total, plural(total, 'message'), 'Read every message here', () => setMode('all')),
     ...(files.length ? [stat(files.length, plural(files.length, 'shared file'), 'Files more than one agent changed in the past day', () => setMode('files'))] : []),
+    looks,
     bell,
     needs,
   );
@@ -520,6 +548,32 @@ function showWaiting() {
   requestAnimationFrame(() => $('panel').classList.add('flash'));
 }
 
+function setLook(next) {
+  look = next;
+  localStorage.setItem('agora.look', next);
+  span = null;
+  hover = null;
+  refresh();
+}
+
+// The chain of messages from the chosen agent back to a person.
+function trailOf(id) {
+  const out = new Set();
+  if (!id || !byId.has(id) || byId.get(id).kind === 'human') return out;
+  const from = new Map([[id, null]]), queue = [id];
+  for (const at of queue) {
+    if (byId.get(at).kind === 'human') {
+      for (let p = at; p; p = from.get(p)) out.add(p);
+      return out;
+    }
+    for (const e of edges) {
+      const other = e.a.id === at ? e.b.id : e.b.id === at ? e.a.id : null;
+      if (other && !from.has(other)) { from.set(other, at); queue.push(other); }
+    }
+  }
+  return out;
+}
+
 function setMode(next) {
   mode = next;
   selected = null;
@@ -540,7 +594,10 @@ function setGraph(g) {
       node = { x: 0, y: 0, vx: 0, vy: 0, lit: 1, grow: 0, lift: 0 };
       fresh.push(node);
     }
-    next.set(n.id, Object.assign(node, n, { r: Math.min(22, 3.5 + 1.35 * Math.sqrt(n.messages)) }));
+    // A dot is as big as the tokens its agent used. People have none, so
+    // they go by how much they wrote.
+    const r = n.tokens ? Math.min(20, 3 + 1.1 * Math.log2(1 + n.tokens / 2000)) : Math.min(9, 3 + 0.8 * Math.sqrt(n.messages));
+    next.set(n.id, Object.assign(node, n, { r }));
   }
   byId = next;
   nodes = [...next.values()];
@@ -557,6 +614,7 @@ function setGraph(g) {
     n.y = from.y + Math.sin(a) * d;
   }
   if (selected && !byId.has(selected)) selected = null;
+  trail = trailOf(selected);
   if (changed) alpha = Math.max(alpha, fresh.length === nodes.length ? 1 : 0.5);
   dirty = true;
 }
@@ -654,6 +712,7 @@ function draw() {
   const left = side.width ? side.right : 0, right = beside ? panel.left : w, bottom = beside ? h : panel.top;
   cx = (left + right) / 2;
   cy = (52 + bottom) / 2;
+  if (look === 'timeline') return drawTimeline(left, right, bottom);
   if (!nodes.length) return;
   if (auto) fit(right - left, bottom - 52);
   // The view glides to where it should be, so fitting and zooming never jump.
@@ -666,7 +725,7 @@ function draw() {
   const k = view.k, thin = 1 / Math.max(1, Math.sqrt(k));
 
   const smooth = nodes.length <= 600;
-  const near = new Set([selected]);
+  const near = new Set([selected, ...trail]);
   for (const e of edges) {
     if (e.a.id === selected) near.add(e.b.id);
     if (e.b.id === selected) near.add(e.a.id);
@@ -682,25 +741,26 @@ function draw() {
     n.pr = n.r * (1 + 0.08 * n.lift) * n.grow;
   }
 
-  ctx.lineCap = 'round';
+  // Hairlines. The chosen agent's own lines brighten, and the chain back to
+  // a person takes the accent colour.
   edges.forEach((e, i) => {
-    const hot = selected && (e.a.id === selected || e.b.id === selected) ? 1 : 0;
-    e.hot = smooth ? toward(e.hot, hot, 0.14) : hot;
+    const mine = selected && (e.a.id === selected || e.b.id === selected);
+    const chain = trail.has(e.a.id) && trail.has(e.b.id);
+    e.hot = smooth ? toward(e.hot, mine || chain ? 1 : 0, 0.14) : mine || chain ? 1 : 0;
     const ax = e.a.px, ay = e.a.py, bx = e.b.px, by = e.b.py;
     const seen = Math.min(e.a.lit, e.b.lit) * Math.min(e.a.grow, e.b.grow);
-    const base = Math.min(0.3, 0.1 + Math.log2(1 + e.n) * 0.03);
-    ctx.strokeStyle = `rgba(${INK}, ${(base + e.hot * 0.45) * seen})`;
-    ctx.lineWidth = (0.5 + Math.log2(1 + e.n) * 0.2) * thin;
+    ctx.strokeStyle = `rgba(${chain ? GREEN : INK}, ${(0.13 + e.hot * 0.6) * seen})`;
+    ctx.lineWidth = (0.6 + 0.5 * e.hot * (chain ? 1 : 0)) * thin;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
     ctx.stroke();
-    if (smooth && e.hot > 0.5) {
-      // On the selected agent's lines, a dot runs the way the messages went.
+    if (smooth && chain && e.hot > 0.5) {
+      // Along the chain, a dot runs the way the messages went.
       const t = (now * 0.00022 + i * 0.37) % 1;
-      ctx.fillStyle = `rgba(241, 242, 246, ${Math.sin(t * 3.1416)})`;
+      ctx.fillStyle = `rgba(${GREEN}, ${Math.sin(t * 3.1416)})`;
       ctx.beginPath();
-      ctx.arc(ax + (bx - ax) * t, ay + (by - ay) * t, 1.8 * thin, 0, 6.283);
+      ctx.arc(ax + (bx - ax) * t, ay + (by - ay) * t, 1.6 * thin, 0, 6.283);
       ctx.fill();
     }
   });
@@ -710,38 +770,11 @@ function draw() {
     const human = n.kind === 'human';
     const x = n.px, y = n.py, r = n.pr, tone = human ? BLUE : board ? INK : toneOf(n.board);
     ctx.globalAlpha = n.lit * Math.min(1, n.grow * 1.4);
-    if (r * k < 2.5) {
-      ctx.fillStyle = `rgba(${tone}, 0.75)`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 6.283);
-      ctx.fill();
-    } else {
-      // A hairline ring with a small core. The ring is painted over the
-      // background colour first, so lines end at its edge.
-      ctx.fillStyle = `rgb(${BG})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 6.283);
-      ctx.fill();
-      ctx.fillStyle = `rgba(${tone}, ${0.07 + 0.14 * n.lift})`;
-      ctx.fill();
-      ctx.strokeStyle = `rgba(${tone}, 0.85)`;
-      ctx.lineWidth = 0.9 * thin;
-      ctx.stroke();
-      ctx.fillStyle = `rgb(${tone})`;
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(1.3 * thin, r * (human ? 0.5 : 0.24)), 0, 6.283);
-      ctx.fill();
-      if (r > 11) {
-        // Busy agents get a second, dashed ring.
-        ctx.strokeStyle = `rgba(${tone}, 0.3)`;
-        ctx.lineWidth = 0.8 * thin;
-        ctx.setLineDash([1.5, 3.5]);
-        ctx.beginPath();
-        ctx.arc(x, y, r + 5, 0, 6.283);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
+    // A flat dot, nothing more.
+    ctx.fillStyle = `rgb(${tone})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 6.283);
+    ctx.fill();
     if (n.lift > 0.02) {
       ctx.strokeStyle = `rgba(241, 242, 246, ${0.9 * n.lift})`;
       ctx.lineWidth = 1.5 * thin;
@@ -757,7 +790,9 @@ function draw() {
       ctx.arc(x, y, r + 3 * thin, 0, 6.283);
       ctx.stroke();
     }
-    const wanted = n.lift > 0.5 || n.r > 8 || nodes.length <= 40 || (selected && near.size <= 25 && near.has(n.id));
+    // Names are for whoever needs you, whoever you chose and those around
+    // them. A small board has room for everyone.
+    const wanted = n.lift > 0.5 || waitingBy.has(n.id) || nodes.length <= 12 || (selected && near.size <= 25 && near.has(n.id));
     if (wanted && n.lit > 0.5) named.push(n);
   }
 
@@ -769,7 +804,7 @@ function draw() {
   ctx.strokeStyle = `rgba(${BG}, 0.9)`;
   // The one in focus first, then the busiest. A name that would cover one
   // already drawn is left out.
-  named.sort((a, b) => b.lift - a.lift || b.r - a.r);
+  named.sort((a, b) => b.lift - a.lift || waitingBy.has(b.id) - waitingBy.has(a.id) || b.r - a.r);
   const taken = [];
   for (const n of named) {
     const strong = n.lift > 0.5;
@@ -787,6 +822,98 @@ function draw() {
   ctx.globalAlpha = 1;
 }
 
+// The second look. Oldest on the left, a row per agent in the order they
+// first spoke, a tick per message, and a green bar from the moment an agent
+// started waiting for a person.
+// Kept simple: it shows the last 1000 messages of the board and as many rows
+// as fit. Page through older ones if boards outgrow that.
+const ROW = 24;
+function drawTimeline(left, right, bottom) {
+  const x0 = left + 200, x1 = right - 44, top = 104;
+  rows = [];
+  scale = null;
+  if (!line.length || x1 - x0 < 80) return;
+  const by = new Map();
+  let first = Infinity, last = 0;
+  for (const m of line) {
+    const row = by.get(m.author) || by.set(m.author, { id: m.author, list: [], first: m.ts, last: m.ts }).get(m.author);
+    row.list.push(m.ts);
+    row.first = Math.min(row.first, m.ts);
+    row.last = Math.max(row.last, m.ts);
+    first = Math.min(first, m.ts);
+    last = Math.max(last, m.ts);
+  }
+  const pad = Math.max(60e3, (last - first) * 0.04);
+  const [t0, t1] = span || [first - pad, last + pad];
+  scale = { t0, t1, x0, x1 };
+  const at = (ts) => x0 + ((ts - t0) / (t1 - t0)) * (x1 - x0);
+  const fits = Math.max(1, Math.floor((bottom - top - 30) / ROW));
+  const all = [...by.values()].sort((a, b) => b.last - a.last);
+  const list = all.slice(0, fits).sort((a, b) => a.first - b.first);
+  const since = new Map(waiting.map((m) => [m.author, m.ts]));
+  const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+
+  // The hours along the top.
+  ctx.font = `9.5px ${mono}`;
+  ctx.textAlign = 'center';
+  const days = t1 - t0 > 36 * 36e5;
+  for (let i = 0; i <= 4; i++) {
+    const ts = t0 + ((t1 - t0) * i) / 4, x = at(ts), d = new Date(ts);
+    ctx.fillStyle = `rgba(${INK}, 0.06)`;
+    ctx.fillRect(x, top - 12, 1, list.length * ROW + 12);
+    ctx.fillStyle = `rgba(${INK}, 0.45)`;
+    const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    ctx.fillText(days ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + clock : clock, x, top - 20);
+  }
+
+  list.forEach((row, i) => {
+    const y = top + i * ROW + ROW / 2, node = byId.get(row.id);
+    const human = node && node.kind === 'human';
+    const strong = row.id === selected || (hover && hover.id === row.id);
+    const tone = human ? BLUE : INK;
+    ctx.globalAlpha = selected && row.id !== selected ? 0.3 : 1;
+    if (node) rows.push({ node, y });
+    ctx.textAlign = 'right';
+    ctx.font = `10.5px ${mono}`;
+    ctx.fillStyle = strong ? '#f1f2f6' : since.has(row.id) ? `rgb(${GREEN})` : `rgba(${INK}, 0.7)`;
+    ctx.fillText(cut(nameOf(row.id), 26), x0 - 16, y + 3.5);
+    // A dotted line for the whole row, solid while the agent was at work.
+    ctx.strokeStyle = `rgba(${INK}, ${strong ? 0.4 : 0.2})`;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1, 5]);
+    ctx.beginPath();
+    ctx.moveTo(x0, y + 0.5);
+    ctx.lineTo(x1, y + 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const clamp = (x) => Math.max(x0, Math.min(x1, x));
+    ctx.fillStyle = `rgba(${tone}, 0.45)`;
+    ctx.fillRect(clamp(at(row.first)), y, clamp(at(row.last)) - clamp(at(row.first)), 1);
+    ctx.fillStyle = `rgb(${tone})`;
+    ctx.beginPath();
+    ctx.arc(x0, y + 0.5, 2.5, 0, 6.283);
+    ctx.fill();
+    const wait = since.get(row.id);
+    if (wait && at(wait) < x1) {
+      ctx.fillStyle = `rgba(${GREEN}, 0.28)`;
+      ctx.fillRect(clamp(at(wait)), y - 2, x1 - clamp(at(wait)), 5);
+    }
+    for (const ts of row.list) {
+      const x = at(ts);
+      if (x < x0 || x > x1) continue;
+      ctx.fillStyle = ts === wait ? `rgb(${GREEN})` : `rgba(${tone}, 0.85)`;
+      ctx.fillRect(Math.round(x), y - 5, 1, 11);
+    }
+  });
+  ctx.globalAlpha = 1;
+  if (all.length > list.length) {
+    ctx.textAlign = 'right';
+    ctx.font = `9.5px ${mono}`;
+    ctx.fillStyle = `rgba(${INK}, 0.45)`;
+    ctx.fillText(`+ ${all.length - list.length} quieter ${plural(all.length - list.length, 'agent')}`, x0 - 16, top + list.length * ROW + 16);
+  }
+}
+
 function frame(t) {
   now = t;
   if (alpha > 0.008) { step(); dirty = true; }
@@ -799,6 +926,11 @@ function frame(t) {
 
 function hit(ev) {
   const box = canvas.getBoundingClientRect();
+  if (look === 'timeline') {
+    const y = ev.clientY - box.top;
+    const row = ev.clientX - box.left > $('side').getBoundingClientRect().right && rows.find((r) => Math.abs(r.y - y) <= ROW / 2);
+    return { node: row ? row.node : null, x: 0, y };
+  }
   const x = (ev.clientX - box.left - cx - view.x) / view.k;
   const y = (ev.clientY - box.top - cy - view.y) / view.k;
   for (let i = nodes.length - 1; i >= 0; i--) {
@@ -818,7 +950,16 @@ canvas.addEventListener('pointerdown', (ev) => {
 canvas.addEventListener('pointermove', (ev) => {
   const at = hit(ev);
   if (down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 4) moved = true;
-  if (moved && dragging) {
+  if (look === 'timeline') {
+    // Dragging slides the hours along.
+    if (down && moved && scale) {
+      const dt = (ev.movementX / (scale.x1 - scale.x0)) * (scale.t1 - scale.t0);
+      span = [scale.t0 - dt, scale.t1 - dt];
+    } else if (!down && hover !== at.node) {
+      hover = at.node;
+      canvas.style.cursor = hover ? 'pointer' : 'default';
+    }
+  } else if (moved && dragging) {
     dragging.x = at.x;
     dragging.y = at.y;
     alpha = Math.max(alpha, 0.25);
@@ -835,24 +976,36 @@ canvas.addEventListener('pointermove', (ev) => {
 });
 canvas.addEventListener('pointerup', () => {
   if (down && !moved) select(dragging ? dragging.id : null);
+  else if (look === 'timeline') dirty = true;
   dragging = panning = down = null;
 });
 canvas.addEventListener('pointerleave', () => { hover = null; dirty = true; });
 canvas.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const box = canvas.getBoundingClientRect();
+  if (look === 'timeline') {
+    // The wheel zooms the hours around the pointer.
+    if (!scale) return;
+    const { t0, t1, x0, x1 } = scale;
+    const t = t0 + ((ev.clientX - box.left - x0) / (x1 - x0)) * (t1 - t0);
+    const f = Math.exp(ev.deltaY * 0.0018);
+    if ((t1 - t0) * f > 10e3) span = [t - (t - t0) * f, t + (t1 - t) * f];
+    dirty = true;
+    return;
+  }
   const px = ev.clientX - box.left - cx, py = ev.clientY - box.top - cy;
   const k = Math.min(8, Math.max(0.03, goal.k * Math.exp(-ev.deltaY * 0.0018)));
   goal = { k, x: px - (px - goal.x) * (k / goal.k), y: py - (py - goal.y) * (k / goal.k) };
   auto = false;
   dirty = true;
 }, { passive: false });
-canvas.addEventListener('dblclick', () => { auto = true; dirty = true; });
+canvas.addEventListener('dblclick', () => { auto = true; span = null; dirty = true; });
 new ResizeObserver(() => { dirty = true; }).observe(canvas);
 
 function select(id) {
   if (id === null && !selected) return;
   selected = selected === id ? null : id;
+  trail = trailOf(selected);
   // Bring the chosen one to the middle. Letting go fits the map again.
   const n = byId.get(selected);
   auto = !n;
@@ -1254,6 +1407,8 @@ document.addEventListener('keydown', (ev) => {
   } else if (ev.key === '/' && !typing) {
     ev.preventDefault();
     $('filter').focus();
+  } else if (ev.key === 't' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+    setLook(look === 'map' ? 'timeline' : 'map');
   } else if (!typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && 'jkrd'.includes(ev.key)) {
     // j and k walk the list. r replies to the marked message, d is done.
     const cards = [...$('messages').querySelectorAll('article')];
