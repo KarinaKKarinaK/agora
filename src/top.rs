@@ -150,8 +150,8 @@ fn frame(
     lines.push(paint(
         "2",
         fit(
-            "? asks permission  ! waiting  * working    j/k move  enter read  r reply  \
-             a allow  x deny  d done  q quit",
+            "? asks  ! waits  * works    j/k move  enter read  r reply  a allow  x deny  \
+             d done  q quit",
             width,
         ),
     ));

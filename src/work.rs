@@ -654,7 +654,9 @@ impl Store {
             .prepare("SELECT file, ts FROM touches WHERE author = ?1 ORDER BY ts DESC LIMIT 50")?
             .query_map([author], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let children = self
+        // A subagent answers the one that started it, so the same name comes
+        // back further down. Each one counts where it first appears.
+        let found: Vec<Child> = self
             .conn
             .prepare(
                 "WITH RECURSIVE kids(id, parent, depth) AS (
@@ -664,10 +666,10 @@ impl Store {
                    SELECT DISTINCT m.recipient, m.author, kids.depth + 1
                    FROM messages m JOIN kids ON m.author = kids.id
                    WHERE m.recipient LIKE 'subagent-%' AND kids.depth < 4)
-                 SELECT id, parent, depth,
+                 SELECT id, parent, MIN(depth),
                    (SELECT COALESCE(SUM(fresh + written), 0) FROM usage WHERE author = kids.id),
                    (SELECT COUNT(*) FROM messages WHERE author = kids.id)
-                 FROM kids ORDER BY depth, 4 DESC LIMIT 200",
+                 FROM kids WHERE id != ?1 GROUP BY id ORDER BY 4 DESC, id LIMIT 200",
             )?
             .query_map([author], |r| {
                 Ok(Child {
@@ -679,6 +681,21 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // As a tree: each one right under the one that started it.
+        let mut children = Vec::with_capacity(found.len());
+        let mut next = vec![author.to_string()];
+        let mut left = found;
+        while let Some(parent) = next.pop() {
+            let (mine, rest): (Vec<Child>, Vec<Child>) =
+                left.into_iter().partition(|c| c.parent == parent);
+            left = rest;
+            next.extend(mine.iter().map(|c| c.id.clone()));
+            let at = children
+                .iter()
+                .position(|c: &Child| c.id == parent)
+                .map_or(children.len(), |i| i + 1);
+            children.splice(at..at, mine);
+        }
         let tasks = self
             .conn
             .prepare(&format!(
@@ -919,5 +936,24 @@ mod tests {
             (page.children[0].id.as_str(), page.children[0].tokens),
             ("subagent-1", 42)
         );
+
+        // A subagent of a subagent sits under it, and answers do not loop back.
+        say(&s, "scout", Some("subagent-9"), "Write the test.");
+        say(
+            &s,
+            "subagent-1",
+            Some("subagent-2"),
+            "Check the tax module.",
+        );
+        say(&s, "subagent-2", Some("subagent-1"), "It rounds per line.");
+        let tree: Vec<(String, i64)> = s
+            .profile("scout")
+            .unwrap()
+            .children
+            .into_iter()
+            .map(|c| (c.id, c.depth))
+            .collect();
+        let want = [("subagent-1", 1), ("subagent-2", 2), ("subagent-9", 1)];
+        assert_eq!(tree, want.map(|(id, depth)| (id.to_string(), depth)));
     }
 }

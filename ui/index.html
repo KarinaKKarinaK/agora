@@ -122,6 +122,24 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 #tabs button { height: 24px; padding: 0 12px; border-radius: calc(6px * var(--k)); color: var(--muted); font-size: 12px; }
 #tabs button.on { background: rgba(255, 255, 255, 0.11); color: var(--green); }
 #messages { overflow-y: auto; padding: 2px 0 8px; }
+#messages .group { padding: 14px 18px 4px; }
+#about { margin-top: 10px; color: var(--muted); font-size: 12px; }
+#about .use { display: flex; gap: 14px; font-variant-numeric: tabular-nums; }
+#about .use b { color: var(--bright); font-weight: 600; }
+#about svg { display: block; width: 100%; height: 30px; margin-top: 8px; }
+#about polyline { fill: none; stroke: var(--green); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#about details { margin-top: 8px; }
+#about summary { cursor: pointer; color: var(--ink); }
+#about ul { margin: 4px 0 0; padding: 0; list-style: none; max-height: 132px; overflow-y: auto; }
+#about li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+#about li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#about li button { color: var(--ink); text-align: left; }
+#about li button:hover { color: var(--green); }
+#about li span:last-child { color: var(--faint); white-space: nowrap; }
+article footer .allow { color: var(--green); font-weight: 600; }
+article footer .deny { color: var(--bright); }
+article.task .text { color: var(--bright); }
+article.task.done .text { color: var(--muted); text-decoration: line-through; }
 article { padding: 12px 18px; }
 article + article { border-top: 1px solid var(--line); }
 article header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
@@ -270,6 +288,7 @@ article footer .reply ~ button { margin-left: 0; }
     </div>
     <div id="tabs"></div>
     <input id="trace" type="search" placeholder="Paste a phrase from a report" aria-label="Find who said it first" hidden>
+    <div id="about" hidden></div>
   </div>
   <div id="messages"></div>
   <form id="form">
@@ -314,22 +333,35 @@ function el(tag, cls, text) {
   return node;
 }
 
+// Two fetches can be under way at once, and the older one may answer last.
+// Only the newest is allowed to change what is shown.
+let fetching = 0;
 async function refresh() {
+  const mine = ++fetching;
   try {
-    boards = await api('/api/boards');
+    const list = await api('/api/boards');
+    if (mine !== fetching) return;
+    boards = list;
     // Start on the board with the latest activity: one project is readable,
     // every project at once is not.
     if (board === null) {
       board = boards.length > 1 ? boards[0].name : '';
       setReply(null);
     }
-    const [graph, all, wait, clashes] = await Promise.all([
+    const [graph, all, wait, clashes, asking, todo, page] = await Promise.all([
       api('/api/graph?' + qs({ board })),
       api('/api/messages?' + qs({ board, agent: selected, limit: 200 })),
       api('/api/messages?' + qs({ board, waiting: 1, since: Date.now() - 3 * 864e5, limit: 200 })),
       api('/api/files'),
+      api('/api/approvals'),
+      api('/api/tasks?board=' + encodeURIComponent(board || '')),
+      selected ? api('/api/agent?id=' + encodeURIComponent(selected)) : null,
     ]);
+    if (mine !== fetching) return;
     files = clashes;
+    requests = new Map(asking.map((a) => [a.id, a]));
+    tasks = todo;
+    profile = page;
     waiting = wait;
     waitingBy = new Set(wait.map((m) => m.author));
     // Open on what needs the person, when anything does.
@@ -405,6 +437,10 @@ function pick(name) {
 
 // Files more than one agent changed in the past day, on any board.
 let files = [];
+// Sessions asking for permission, by the id of the message that asks.
+let requests = new Map();
+let tasks = [], profile = null, aboutKey = '';
+const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
 
 function showStats() {
   const people = nodes.filter((n) => n.kind === 'human').length;
@@ -986,14 +1022,29 @@ function card(m, tag) {
   reply.onclick = () => { setReply(m.id); $('body').focus(); };
   foot.append(reply);
 
-  if (tag === 'Asks you' || tag === 'Reported') {
+  if (requests.has(m.id)) {
+    // A session waits on this answer. What is typed in the box goes along as the reason for a no.
+    const answer = (decision) => () => {
+      const reason = decision === 'deny' ? $('body').value.trim() : '';
+      api('/api/approvals', { id: m.id, decision, reason }).then(() => { if (reason) $('body').value = ''; refresh(); }, (e) => { $('hint').textContent = e.message; refresh(); });
+    };
+    const allow = el('button', 'allow', 'Allow');
+    allow.type = 'button';
+    allow.title = 'Let the session use ' + requests.get(m.id).tool;
+    allow.onclick = answer('allow');
+    const deny = el('button', 'deny', 'Deny');
+    deny.type = 'button';
+    deny.title = 'Refuse. Type a reason in the box below first if you want the agent to read one';
+    deny.onclick = answer('deny');
+    foot.append(allow, deny);
+  } else if (tag === 'Asks you' || tag === 'Reported') {
     const done = el('button', '', 'Done');
     done.type = 'button';
     done.title = 'Take this off your list without answering';
     done.onclick = () => api('/api/handled', { id: m.id }).then(refresh);
     foot.append(done);
   }
-  const article = el('article', tag === 'Asks you' ? 'ask' : '');
+  const article = el('article', tag === 'Asks you' || tag === 'Asks permission' ? 'ask' : '');
   // Pointing at a message points at its author on the map.
   article.onmouseenter = () => { hover = byId.get(m.author) || null; dirty = true; };
   article.onmouseleave = () => { hover = null; dirty = true; };
@@ -1007,23 +1058,118 @@ function tokensOf(id) {
   return ' \u00b7 ' + (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : n) + ' tokens';
 }
 
+function taskCard(t) {
+  const item = el('article', 'task ' + t.state);
+  const foot = el('footer');
+  foot.append(el('span', '', `#${t.id}`));
+  if (t.owner && t.state !== 'todo') foot.append(person(t.owner, ''));
+  foot.append(el('span', '', ago(t.ts)));
+  const act = (text, title, change) => {
+    const button = el('button', '', text);
+    button.type = 'button';
+    button.title = title;
+    button.onclick = () => api('/api/tasks', { id: t.id, ...change }).then(refresh);
+    foot.append(button);
+  };
+  if (t.state === 'todo') act('Take', 'Put it under your name', { state: 'doing', owner: $('name').value || 'human' });
+  if (t.state === 'doing') { act('Done', 'Mark it finished', { state: 'done' }); act('Release', 'Give it back, so someone else can take it', { state: 'todo' }); }
+  if (t.state === 'done') act('Reopen', 'Put it back under To do', { state: 'todo' });
+  const title = el('div', 'text', t.title);
+  if (t.file) title.title = t.file;
+  item.append(title, foot);
+  return item;
+}
+
+// The page of the chosen agent: what it used, changed, started and holds.
+function showAbout() {
+  const box = $('about');
+  box.hidden = !selected || !profile;
+  if (box.hidden) { aboutKey = ''; return; }
+  const key = selected + JSON.stringify(profile);
+  if (key === aboutKey) return;
+  aboutKey = key;
+  const parts = [];
+  const p = profile;
+  if (p.fresh + p.cached + p.written) {
+    const use = el('div', 'use');
+    for (const [n, word, title] of [[p.fresh, 'read', 'Tokens read for the first time'], [p.cached, 'cached', 'Tokens read again from the cache, which cost far less'], [p.written, 'written', 'Tokens the model wrote']]) {
+      const cell = el('span');
+      cell.title = title;
+      cell.append(el('b', '', short(n)), ' ' + word);
+      use.append(cell);
+    }
+    parts.push(use);
+  }
+  if (p.series.length > 1) {
+    // Tokens per hour, drawn as one line.
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 30');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const t0 = p.series[0][0], span = p.series[p.series.length - 1][0] - t0 || 1, top = Math.max(...p.series.map((s) => s[1])) || 1;
+    const line = document.createElementNS(ns, 'polyline');
+    line.setAttribute('points', p.series.map(([t, n]) => `${(((t - t0) / span) * 100).toFixed(1)},${(28 - (n / top) * 26).toFixed(1)}`).join(' '));
+    const tip = document.createElementNS(ns, 'title');
+    tip.textContent = `Tokens per hour, ${new Date(t0).toLocaleString()} to ${new Date(t0 + span).toLocaleString()}. The busiest hour used ${short(top)}.`;
+    svg.append(tip, line);
+    parts.push(svg);
+  }
+  const list = (title, items, open) => {
+    if (!items.length) return;
+    const details = el('details');
+    details.open = open;
+    const ul = el('ul');
+    ul.append(...items);
+    details.append(el('summary', '', `${title} (${items.length})`), ul);
+    parts.push(details);
+  };
+  const row = (main, note) => { const li = el('li'); li.append(main, el('span', '', note)); return li; };
+  list('Tasks it holds', p.tasks.map((t) => row(el('span', '', t.title), `#${t.id}`)), true);
+  list('Subagents', p.children.map((c) => {
+    const who = person(c.id, '');
+    who.style.paddingLeft = (c.depth - 1) * 14 + 'px';
+    return row(who, c.tokens ? short(c.tokens) + ' tokens' : c.messages + ' ' + plural(c.messages, 'message'));
+  }), p.children.length <= 6);
+  list('Files it changed', p.files.map(([file, ts]) => {
+    const name = el('span', '', file.split('/').slice(-2).join('/'));
+    name.title = file;
+    return row(name, ago(ts));
+  }), !p.children.length && p.files.length <= 4);
+  box.replaceChildren(...parts);
+  box.hidden = !parts.length;
+}
+
 function showMessages(list) {
-  const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace', clash = !selected && mode === 'files';
+  const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace', clash = !selected && mode === 'files', todo = !selected && mode === 'tasks';
+  $('body').placeholder = todo ? 'Add a task' : 'Write a message';
+  showAbout();
   $('trace').hidden = !trace;
   const count = `${list.length === 200 ? 'Latest 200' : list.length} ${plural(list.length, 'message')}`;
-  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : clash ? 'Shared Files' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
+  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : clash ? 'Shared Files' : todo ? 'Tasks' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count + tokensOf(selected)
-    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : count;
+    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : todo ? 'What agents and people are working on. Add one in the box below' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
-    const button = el('button', mode === id ? 'on' : '', text);
+    const button = el('button', mode === id && !selected ? 'on' : '', text);
     button.type = 'button';
     button.onclick = () => setMode(id);
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), tab('tasks', `Tasks ${tasks.filter((t) => t.state !== 'done').length}`), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+
+  if (todo) {
+    shown = '';
+    const rows = [];
+    for (const [state, title] of [['doing', 'Doing'], ['todo', 'To do'], ['done', 'Done']]) {
+      const group = tasks.filter((t) => t.state === state);
+      if (group.length) rows.push(el('div', 'group', title), ...group.map(taskCard));
+    }
+    if (!rows.length) rows.push(el('div', 'empty', 'No tasks here yet. Add one below, or let an agent claim one with the claim tool.'));
+    $('messages').replaceChildren(...rows);
+    return;
+  }
 
   if (clash) {
     shown = '';
@@ -1041,7 +1187,7 @@ function showMessages(list) {
     return;
   }
 
-  const key = [board, selected, mode, $('trace').value, list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
+  const key = [board, selected, mode, $('trace').value, [...requests.keys()].join(), list.length, list.length && list[list.length - 1].id, Object.keys(labels).length].join('|');
   if (key === shown) return;
   shown = key;
   const box = $('messages');
@@ -1055,7 +1201,7 @@ function showMessages(list) {
     return;
   }
   // The inbox reads newest first. A conversation reads oldest first.
-  box.replaceChildren(...(inbox ? [...list].reverse().sort((a, b) => asks(b) - asks(a)) : list).map((m, i) => card(m, trace ? (i ? '' : 'Said it first') : inbox ? (asks(m) ? 'Asks you' : 'Reported') : '')));
+  box.replaceChildren(...(inbox ? [...list].reverse().sort((a, b) => requests.has(b.id) - requests.has(a.id) || asks(b) - asks(a)) : list).map((m, i) => card(m, trace ? (i ? '' : 'Said it first') : inbox ? (requests.has(m.id) ? 'Asks permission' : asks(m) ? 'Asks you' : 'Reported') : '')));
   // Long messages start folded, so one report does not bury the rest.
   for (const text of box.querySelectorAll('.text')) {
     if (text.scrollHeight < 170) continue;
@@ -1073,6 +1219,11 @@ $('form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   localStorage.setItem('agora.name', $('name').value);
   try {
+    if (!selected && mode === 'tasks') {
+      await api('/api/tasks', { title: $('body').value, board: board || 'main' });
+      $('body').value = '';
+      return refresh();
+    }
     const message = { author: $('name').value, kind: 'human', board: board || 'main', body: $('body').value };
     if (replyTo) message.reply_to = replyTo;
     else if (selected) message.to = selected;

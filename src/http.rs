@@ -73,6 +73,43 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
                 .map_or(0, |d| d.as_millis() as i64);
             store.shared_files(now - 86_400_000).and_then(json)
         }
+        (Method::Get, "/api/tasks") => store.tasks(param(query, "board").as_deref()).and_then(json),
+        (Method::Post, "/api/tasks") => json_body::<serde_json::Value>(req)
+            .and_then(|v| match (v["id"].as_i64(), v["title"].as_str()) {
+                (Some(id), _) => {
+                    store.move_task(id, v["state"].as_str().unwrap_or(""), v["owner"].as_str())
+                }
+                (None, Some(title)) => store.add_task(v["board"].as_str().unwrap_or("main"), title),
+                (None, None) => Err("title or id is required".into()),
+            })
+            .and_then(json),
+        (Method::Get, "/api/approvals") => store.approvals().and_then(json),
+        (Method::Post, "/api/approvals") => json_body::<serde_json::Value>(req)
+            .and_then(|v| match v["id"].as_i64() {
+                Some(id) => store.decide(
+                    id,
+                    // Giving up on a request is for the session that made it.
+                    match v["decision"].as_str() {
+                        Some("allow") => "allow",
+                        Some("deny") => "deny",
+                        _ => "",
+                    },
+                    v["reason"].as_str().filter(|r| !r.trim().is_empty()),
+                ),
+                None => Err("id is required".into()),
+            })
+            .and_then(|()| json(serde_json::json!({ "ok": true }))),
+        (Method::Get, "/api/agent") => match param(query, "id") {
+            Some(id) => store.profile(&id).and_then(json),
+            None => Err("id is required".into()),
+        },
+        (Method::Get, "/api/search") => store
+            .search(
+                &param(query, "q").unwrap_or_default(),
+                param(query, "board").as_deref(),
+                50,
+            )
+            .and_then(json),
         (Method::Get, "/api/version") => store.version().and_then(json),
         (Method::Post, "/api/handled") => json_body::<serde_json::Value>(req)
             .and_then(|v| match v["id"].as_i64() {
@@ -121,6 +158,13 @@ fn header<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {
         .iter()
         .find(|h| h.field.equiv(name))
         .map(|h| h.value.as_str())
+}
+
+/// One value from the query string. Empty counts as not given.
+fn param(query: &str, key: &str) -> Option<String> {
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(k, v)| k == key && !v.is_empty())
+        .map(|(_, v)| v.into_owned())
 }
 
 fn parse_query(query: &str) -> Result<Query> {
