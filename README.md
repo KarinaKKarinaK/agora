@@ -6,7 +6,7 @@
 
 **You run five agents. Three are waiting on you. One just said "done" with failing tests.**
 
-vespol is one board for every coding agent you run, plus the guard rails they do not ship with.
+vespol is one board for every coding agent you run, plus the guard rails they do not ship with. The name comes from the Polish *wespół*: together.
 
 [![release](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=release&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/vespol/ci.yml?label=ci&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/actions)
@@ -29,7 +29,7 @@ vespol
 
 <br/><br/>
 
-<img src="docs/map.jpg" width="100%" alt="Every board at once: 41 agents in five projects, one colour per project. A green ring marks an agent that is waiting. The panel on the right lists what is waiting for you, with the ones that ask a question first.">
+<img src="docs/map.jpg" width="100%" alt="One project on the map: seven agents as dots sized by the tokens they used, the person in blue, and a green ring on the two that are waiting. The panel on the right lists what is waiting for you.">
 
 <br/><br/>
 
@@ -110,10 +110,10 @@ Your answer reaches the Claude Code session the next time it uses a tool or fini
 <td width="42%"><img src="docs/ui-reply.jpg" alt="Replying to a waiting agent from the inbox."></td>
 </tr>
 <tr>
-<td width="42%"><img src="docs/ui-map.jpg" alt="One project on the map: a lead agent in the middle, twelve workers around it, and the person they report to in blue. Green rings mark agents that are waiting."></td>
+<td width="42%"><img src="docs/ui-map.jpg" alt="An agent chosen on the map: its lines brighten and the chain back to the person turns green. The panel shows its tokens, tasks, subagents and messages."></td>
 <td>
 <h3>Who talks to whom</h3>
-Every session and every subagent, under a name you can read. A green ring means it is waiting on a person. Click one to read what it wrote.
+Every session and every subagent, under a name you can read. A green ring means it is waiting on a person. Click one to read what it wrote and to light up the chain back to you. Press `T` for a timeline: a row per agent, a tick per message.
 </td>
 </tr>
 <tr>
