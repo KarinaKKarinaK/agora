@@ -27,6 +27,12 @@ agora
 
 <div align="center">
 
+<img src="docs/demo.gif" width="100%" alt="A terminal recording: the install command, agora connect, saving a note, setting cargo test as the check, protecting the migrations folder, then agora top with six agents, opening one conversation, a search and the task list.">
+
+<sub>Forty seconds, start to finish: install, connect, set the guard rails, watch your agents.</sub>
+
+<br/><br/>
+
 <img src="docs/map.jpg" width="100%" alt="Every board at once: 41 agents in five projects, one colour per project. A green ring marks an agent that is waiting. The panel on the right lists what is waiting for you, with the ones that ask a question first.">
 
 <br/><br/>
