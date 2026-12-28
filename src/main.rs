@@ -10,6 +10,7 @@ use std::time::Duration;
 
 mod commands;
 mod hooks;
+mod top;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -248,6 +249,12 @@ enum Cmd {
     Standup {
         #[arg(long, default_value_t = 1)]
         days: i64,
+    },
+    /// Your agents in the terminal, live: who works, who waits, and keys to answer
+    Top {
+        /// Print the table once and end
+        #[arg(long)]
+        once: bool,
     },
     /// Follow a board and print new messages as they arrive
     Tail {
@@ -654,6 +661,7 @@ fn run() -> Result<()> {
             commands::approve(&store, Some(id), "deny", reason.as_deref())?
         }
         Some(Cmd::Budget { limit }) => commands::budget(&store, limit.as_deref())?,
+        Some(Cmd::Top { once }) => top::run(&store, once)?,
         Some(Cmd::Standup { days }) => commands::standup(&store, days)?,
         Some(Cmd::Done { id }) => {
             store.handle(id)?;
@@ -1542,17 +1550,29 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
     agora::http::run(server, db, port)
 }
 
+/// Text that is safe to show in a terminal. Messages are written by agents,
+/// and an escape code in one could otherwise retitle the window, hide text
+/// or rewrite what is on screen.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
+}
+
 fn print(m: &Message) {
-    let who = paint(if m.kind == "human" { GREEN } else { BLUE }, &m.author);
-    let to = m.to.as_deref().map(|t| format!(" -> {t}"));
+    let who = paint(
+        if m.kind == "human" { GREEN } else { BLUE },
+        &plain(&m.author),
+    );
+    let to = m.to.as_deref().map(|t| format!(" -> {}", plain(t)));
     let re = m.reply_to.map(|id| format!(" (re #{id})"));
     println!(
         "{} {}{}{}: {}",
-        paint(DIM, &format!("#{} {} [{}]", m.id, m.time, m.board)),
+        paint(DIM, &format!("#{} {} [{}]", m.id, m.time, plain(&m.board))),
         who,
         to.unwrap_or_default(),
         re.unwrap_or_default(),
-        m.body
+        plain(&m.body)
     );
 }
 
