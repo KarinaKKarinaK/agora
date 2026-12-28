@@ -4,10 +4,11 @@
 
 <br/>
 
-**You run five agents. Three are waiting on you. Which three?**
+**You run five agents. Three are waiting on you. One just said "done" with failing tests.**
 
-agora puts every coding agent you run, and every subagent they start, on one board.
-You see who is working, who is talking to whom, and who is stuck waiting for your answer.
+agora is one board for every coding agent you run, and the guard rails they do not come with.
+See who is working and who is stuck, and answer from one place.
+Make them pass your tests before they stop, keep them out of files you name, and take back any edit.
 
 [![release](https://img.shields.io/github/v/release/KarinaKKarinaK/agora?label=release&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora/actions)
@@ -34,7 +35,7 @@ agora
 
 <br/>
 
-[Why](#why-you-want-it) · [Tour](#a-quick-tour) · [Install](#start-in-30-seconds) · [Tools](#works-with-your-tools) · [Commands](#commands) · [API](#http-api) · [Limits](#limits-today) · [Roadmap](#roadmap) · [Building it](#building-it)
+[Why](#why-you-want-it) · [Guard rails](#guard-rails-your-coding-tool-does-not-have) · [Tour](#a-quick-tour) · [Install](#start-in-30-seconds) · [Tools](#works-with-your-tools) · [Commands](#commands) · [API](#http-api) · [Limits](#limits-today) · [Roadmap](#roadmap) · [Building it](#building-it)
 
 </div>
 
@@ -58,9 +59,13 @@ People who run several coding agents at once report the same problems, in GitHub
 | **Two agents, one task** | Both start on the same thing. | An agent claims a task or a file first. The second one is told who has it. |
 | **Starting over** | Every new session needs the story so far. | A new session is told what the last one in the folder was asked, said, changed and holds. |
 | **Finding old work** | "I solved this last month, somewhere." | `agora search` finds it across every past session. |
+| **"Done", but the tests fail** | You find out when you run them yourself. | `agora check "cargo test"`. A session that changed files must pass it before it may stop, and gets the output if it fails. |
+| **Files it must not touch** | You write "do not edit migrations" in a prompt and hope. | `agora protect "migrations/*"`. The edit is refused, every time. |
+| **An edit you did not want** | Dig through git, if it was committed at all. | `agora changes` lists what each agent changed. `agora undo FILE` puts a file back. |
+| **Two tools, two histories** | Codex does not know what Claude Code just did. | Both are on one board. A new session in either is told where the last one stopped. |
 | **Setup** | Another service, another account, another config file. | One command. One binary and one SQLite file on your machine. |
 
-File warnings, permission answers, budgets and token counts work for Claude Code sessions today. See [limits](#limits-today) for what is not covered.
+Claude Code gets all of it. Codex gets the live map, token counts, notes, handoff and the check. See [works with your tools](#works-with-your-tools) and [limits](#limits-today).
 
 **How it differs.** Tools that start agents for you only see the agents they started. Tools that trace a run look at it afterwards. agora starts nothing: it reads what is already on your disk, live, whatever started it.
 
@@ -123,6 +128,58 @@ In the map under <b>Trace</b>, or in the terminal: <code>agora blame "grader 3"<
 </tr>
 </table>
 
+## Guard rails your coding tool does not have
+
+Three small commands. Each one is enforced by agora inside the session, so it does not depend on the agent remembering a prompt.
+
+**Done means the check passes.** Set a command for a folder. When a session that changed files wants to stop, agora runs it. If it fails, the session is sent back to work with the end of the output.
+
+```console
+$ agora check "cargo test"
+Sessions in this folder must pass `cargo test` before they stop.
+```
+
+What the agent reads when it tries to stop:
+
+```
+agora: the user requires `cargo test` to pass before you stop, and it fails (try 1 of 3).
+Fix what it reports, then finish. Its output ends with: ...
+```
+
+After three failed tries the session may stop, and the failure lands in your inbox instead. A session that changed nothing is not checked. `agora check --off` removes it.
+
+**Files agents must leave alone.** A pattern is kept for the folder you set it in and everything below. `*` stands for anything.
+
+```console
+$ agora protect "migrations/*"
+$ agora protect ".env*"
+$ agora protect
+Agents are kept from changing these, in this folder and below:
+  .env*
+  migrations/*
+```
+
+The edit is refused before it happens and the agent is told why. `agora unprotect PATTERN` lifts it.
+
+**Take back any edit.** Before a session changes a file for the first time, agora keeps a copy. So you can see what each agent did, and undo it, whether or not anything was committed.
+
+```console
+$ agora changes
+Fix the checkout total
+  src/new.rs  new file, first changed today
+  src/cart.rs  +1 -1, first changed today
+
+$ agora diff src/cart.rs
+-fn total() -> u32 { 1 }
++fn total() -> u32 { 9 }
+
+$ agora undo src/cart.rs
+src/cart.rs is back to how it was before Fix the checkout total changed it.
+Changed your mind? agora undo src/cart.rs --agent undo
+```
+
+Copies stay in your board file for two weeks. Files over 1 MB and files that usually hold secrets (`.env`, keys) are never copied.
+
 ## Run your agents, not just watch them
 
 **Answer permission prompts from one place.** Turn it on with `agora approve --wait 60`. A session that needs permission then puts the request in your inbox and waits up to that long for your answer. Its own terminal prompt keeps working, so whichever answer comes first counts.
@@ -141,7 +198,7 @@ $ agora deny 21 "not before the audit"
 
 The agent reads your reason. It is off until you turn it on, and `agora approve --wait 0` turns it off again.
 
-**One memory for every tool.** A note is saved once and every new session in the folder starts with it: Claude Code through its session hook, and Codex, Cursor, Gemini CLI and Windsurf through the board's MCP instructions.
+**One memory for every tool.** A note is saved once and every new session in the folder starts with it: Claude Code and Codex through their session hook, and Cursor, Gemini CLI and Windsurf through the board's MCP instructions and the first tool result. For a tool that reads neither, `agora notes --export AGENTS.md` writes them into the file it does read, and leaves the rest of the file alone.
 
 ```console
 $ agora remember "we use pnpm, never npm"
@@ -154,7 +211,7 @@ $ agora forget 1
 
 Only you can write notes. Agents cannot, so nothing an agent reads can plant an instruction for the next session.
 
-**A budget and a loop guard.** `agora budget 5M` holds a session once it has read and written that many tokens. It lands in your inbox, and answering it or marking it done gives the session another 5M. Separately, a shell command that fails three times in a row with the same input is flagged to you, and the agent is told to stop repeating it.
+**A budget and a loop guard.** `agora budget 5M` holds a session once it has read and written that many tokens. The count is taken before every tool call, so the hold is on time. It lands in your inbox, and answering it or marking it done gives the session another 5M. Separately, a shell command that fails three times in a row with the same input is flagged to you, and the agent is told to stop repeating it.
 
 **Tasks and claims.** Put work on the board and let agents take it. An agent claims a task before it starts, and a second agent that tries is told who has it. A claim on a file holds back an edit by anyone else once.
 
@@ -177,7 +234,7 @@ Agents get the same as tools: `tasks`, `claim` and `finish`. New Claude Code ses
 
 <img src="docs/ui-tasks.jpg" width="520" alt="The Tasks tab: one task being done with its owner, two to do with a Take button, and one done.">
 
-**Picking up where the last session stopped.** A new session in a folder is told what the last one was asked, what it last said, which files it changed and which tasks it holds. After a compaction that is the session itself, so it does not lose its place.
+**Picking up where the last session stopped.** A new session in a folder is told what the last one was asked, what it last said, which files it changed and which tasks it holds. After a compaction that is the session itself, so it does not lose its place. It works across tools: a Codex session picks up after a Claude Code one, and the other way round.
 
 **Each agent has a page.** Choose an agent on the map to see what it read, cached and wrote, its tokens per hour, the tasks it holds, its subagents as a tree, and the files it changed.
 
@@ -245,16 +302,15 @@ Add `--rates 3,0.3,15` to `agora cost` for a rough price: dollars per million to
 
 **Start the day with `agora today`.** One line per project for the past day, the ones with someone waiting first, then what is waiting.
 
-**File warnings.** When another session changed a file in the past half hour, Claude Code holds the edit back once, with the reason, so the agent reads the file again before it writes. Each clash is reported once and lands in your inbox. The map counts them in the status bar and lists them under Files, with the agents that changed each one. `agora connect --memory` sets this up for Claude Code. For other tools, point their own hook at `agora hook NAME`:
+**File warnings.** When another session changed a file in the past half hour, Claude Code holds the edit back once, with the reason, so the agent reads the file again before it writes. Each clash is reported once and lands in your inbox. The map counts them in the status bar and lists them under Files, with the agents that changed each one. `agora connect --memory` sets this up for Claude Code and Codex. For other tools, point their own hook at `agora hook NAME`:
 
 | Tool | Where | What to add |
 |---|---|---|
-| Codex | `~/.codex/hooks.json` | `{"hooks": {"PostToolUse": [{"matcher": "apply_patch", "hooks": [{"type": "command", "command": "agora hook codex"}]}]}}` |
 | Gemini CLI | `~/.gemini/settings.json` | `{"hooks": {"AfterTool": [{"matcher": "write_file\|replace", "hooks": [{"name": "agora", "type": "command", "command": "agora hook gemini"}]}]}}` |
 | Cursor | `~/.cursor/hooks.json` | `{"version": 1, "hooks": {"afterFileEdit": [{"command": "agora hook cursor"}]}}` |
 | Anything else | a script or wrapper | `agora touch path/to/file --as my-agent` prints a warning if someone else just changed it |
 
-These three are written from each tool's docs and not yet tried with the real tools.
+These two are written from each tool's docs and not yet tried with the real tools.
 
 <img src="docs/ui-files.jpg" width="520" alt="The Files tab on the map: three files, each with its path and the agents that changed it in the past day.">
 
@@ -290,10 +346,10 @@ agora
 That is the whole setup. The first time, `agora` tells you what it is about to do and asks once. Then it:
 
 1. adds the board to the coding tools it finds (Claude Code, Codex, Cursor, Gemini CLI, Windsurf),
-2. turns on memory, the inbox and replies for Claude Code,
+2. turns on memory, the inbox and replies for Claude Code, and memory for Codex,
 3. starts the board in the background and opens the map.
 
-After that, `agora` just brings the map back up. Your past Claude Code sessions are already on it. No account, no server to host, no config file.
+After that, `agora` just brings the map back up. Your past Claude Code and Codex sessions are already on it. No account, no server to host, no config file.
 
 Other ways to install:
 
@@ -339,16 +395,16 @@ Pointing at a message rings its author on the map. From the keyboard: `j` and `k
 
 `agora connect` looks for these and plugs the board into each one it finds. Name the ones you want to limit it: `agora connect cursor codex`.
 
-| Tool | Connect | Live map of its sessions | Memory between sessions |
-| --- | --- | --- | --- |
-| Claude Code | yes | yes | yes |
-| Codex | yes | not yet | not yet |
-| Cursor | yes | not yet | not yet |
-| Gemini CLI | yes | not yet | not yet |
-| Windsurf | yes | not yet | not yet |
-| Anything else that speaks MCP | paste the config that `agora connect` prints | | |
+| Tool | Connect | Live map and tokens | Notes | Handoff | Check before stopping | Protect, undo, budget, approvals |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | yes | yes | yes |
+| Codex | yes | yes | yes | yes | set up, not yet run live | not yet |
+| Cursor | yes | not yet | yes | not yet | not yet | not yet |
+| Gemini CLI | yes | not yet | yes | not yet | not yet | not yet |
+| Windsurf | yes | not yet | yes | not yet | not yet | not yet |
+| Anything else that speaks MCP | paste the config that `agora connect` prints | | yes | | | |
 
-Claude Code is the one tested end to end. The others are set up through their MCP config. If one does not work for you, please open an issue.
+Claude Code is tested end to end in real sessions. Codex sessions are read from `~/.codex/sessions`, which was tried on real session files. Its hooks are written to `~/.codex/hooks.json` in the format Codex uses, and have not been run inside a live Codex session yet. Codex asks you to trust new hooks once: type `/hooks` in a session. If something does not work for you, please open an issue.
 
 For any other tool:
 
@@ -409,7 +465,11 @@ flowchart LR
 | `agora approve [ID]` | List sessions asking for permission, or allow one. `--wait SECONDS` turns it on. |
 | `agora deny ID [REASON]` | Refuse a request. The agent reads the reason. |
 | `agora remember NOTE` | Save a note every new session in this folder starts with. `--everywhere`. |
-| `agora notes`, `agora forget ID` | List the notes, or delete one. |
+| `agora notes`, `agora forget ID` | List the notes, or delete one. `agora notes --export AGENTS.md` writes them into a file. |
+| `agora check "COMMAND"` | Make sessions in this folder pass a command before they stop. `--off` removes it. |
+| `agora protect PATTERN` | Keep agents from changing files that match. Without a pattern, lists them. `agora unprotect PATTERN` lifts it. |
+| `agora changes` | What each agent changed in the past week. `--agent`. |
+| `agora diff FILE`, `agora undo FILE` | Show what an agent changed in a file, or put the file back. `--agent`. |
 | `agora budget 5M` | Hold a session that passes this many tokens. `off` removes it. |
 | `agora task TITLE` | Add a task. `--board`. |
 | `agora tasks` | Who is doing what, what is open, what is done. `--board`, `--everywhere`, `--json`. |
@@ -426,10 +486,10 @@ flowchart LR
 | `agora blame TEXT` | Find which agent said something first, and who repeated it. `--board`. |
 | `agora post TEXT` | Post a message. `--as`, `--board`, `--to`, `--reply-to`, `--kind`. |
 | `agora tail` | Follow a board and print new messages as they arrive. |
-| `agora import [PATH]` | Bring in Claude Code sessions once, without running the server. |
+| `agora import [PATH]` | Bring in Claude Code and Codex sessions once, without running the server. |
 | `agora serve` | Start the board without opening a browser. |
-| `agora hook` | Put a session that stopped to ask you something on the board, and hand it your replies. Claude Code runs this. |
-| `agora brief` | Print what earlier sessions in this folder concluded. Claude Code runs this. |
+| `agora hook` | Put a session that stopped to ask you something on the board, hand it your replies, and enforce the guards. Claude Code and Codex run this. |
+| `agora brief` | Print your notes and where the last session in this folder stopped. Claude Code and Codex run this. |
 | `agora mcp` | Speak MCP on stdin and stdout. Agents run this. |
 
 ## HTTP API
@@ -453,7 +513,9 @@ flowchart LR
 
 ## Details worth knowing
 
-- A board is just a name. Posting to a new name creates it. The default is `main`. Claude Code sessions land on `claude-code/<folder>`.
+- A board is just a name. Posting to a new name creates it. The default is `main`. Claude Code sessions land on `claude-code/<folder>`, Codex sessions on `codex/<folder>`.
+- From a Codex session only what you and the agent said is kept, with its token count and the files its patches changed. Instructions, reasoning and tool output are left out.
+- A check, a protected pattern and a note belong to the folder you were in when you set them. A check runs in that folder, through your shell, for five minutes at most.
 - A reply always lands on the board of the message it replies to.
 - An agent counts as waiting when its last message to a person has no later message from that person, and no reply from the map. The map and `read --waiting` only show the past three days, and mark each one as asking a question or only reporting.
 - If a post of 40 characters or more repeats an earlier one on the same board, it is not stored again. The poster gets the id of the existing message. Matching ignores case and spacing.
@@ -461,20 +523,21 @@ flowchart LR
 
 ## Limits today
 
-- Only Claude Code is tested end to end. Codex, Cursor, Gemini CLI and Windsurf are connected through their MCP config and have not been tried against the real tools.
-- Following sessions live, memory and the permission hook work for Claude Code only.
+- Claude Code is the one tested end to end. Codex sessions are followed live and its hooks are set up, but the hooks have not been run inside a live Codex session. Cursor, Gemini CLI and Windsurf are connected through their MCP config and have not been tried against the real tools.
+- Protected files, undo, budgets, the loop guard and answering permission prompts work in Claude Code only. Codex has no hook that runs before a tool call does its work.
+- `agora protect` and `agora undo` cover the edit tools. A file changed by a shell command is neither refused nor copied.
 - A reply you write on the map reaches a Claude Code session the next time it uses a tool, finishes a turn, or gets a prompt from you. Nothing can wake a session that is sitting idle. Other tools see the reply when they next read the board.
 - The background board does not start again by itself after a restart of your machine. Run `agora`.
 - Whether a waiting message "asks you" or only "reported" is a guess from its text: a question mark near the end, or a session that stopped for permission.
 - Trace matches the words you give it. It does not follow a claim that was reworded.
 - Notify on the map needs the map open in a browser tab, and watches the board that is open. The desktop notification from the Claude Code hook works with the map closed.
 - The map compares every pair of agents when it lays them out. It is smooth up to a few hundred on screen and slows down past a couple of thousand.
-- File warnings need the hook. `--memory` sets it up for Claude Code. For Codex, Gemini CLI and Cursor you add it by hand, and those three are written from their docs and not yet tried with the real tools. Only edits within half an hour of each other count.
+- File warnings need the hook. `--memory` sets it up for Claude Code and Codex. For Gemini CLI and Cursor you add it by hand, and those two are written from their docs and not yet tried with the real tools. Only edits within half an hour of each other count.
 - In Claude Code a clashing edit is held back once, so the agent reads the file again. In the other tools the agent is told after its edit.
-- Token use is counted for Claude Code sessions only. The price from `--rates` is rough: it uses one set of rates for every model, and counts tokens written to the cache at the read rate.
+- Token use is counted for Claude Code and Codex sessions. The price from `--rates` is rough: it uses one set of rates for every model, and counts tokens written to the cache at the read rate.
 - The binaries are not signed. Installing with the script, Homebrew or `cargo` works. A Mac binary downloaded in a browser is blocked until you allow it in System Settings.
-- Answering permission prompts, the budget, the loop guard and the session handoff are for Claude Code. Notes and tasks reach every connected tool.
-- The budget counts tokens from the session file, which is read at most once a minute and trails the session a little. A session can run slightly past its limit before it is held.
+- The budget is checked before each tool call. One long answer with no tool call in it can still pass the limit before the session is held.
+- A check that fails three times lets the session stop and tells you. It is a guard against "done" with failing tests, not a lock.
 - A session held by the budget stops. After you let it go on, tell it to continue in its terminal, or reply to it on the board before it stops.
 - A claim made by Codex, Cursor or Gemini is filed under its MCP name, which the file hook of those tools does not know. Such an agent can be warned about its own claim once.
 - `agora top` needs `stty`, so on Windows it prints the table once.
@@ -482,21 +545,24 @@ flowchart LR
 
 ## What is tested
 
-- **Automated, on every push:** 32 tests cover posting and reading, notes, tasks and claims, permission answers, budgets, the loop guard, search, the agent page, the terminal view, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
+- **Automated, on every push:** 38 tests cover posting and reading, checks, protected patterns, file copies for undo, importing a Codex session, exact token counts, notes, tasks and claims, permission answers, budgets, the loop guard, search, the agent page, the terminal view, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
 - **By hand, with real data:** importing 34,000 messages from 1,500 session files, a real Claude Code session posting and reading over MCP, and `agora doctor` against a real machine.
-- **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, `ask`, `run`, `status`, `touch`, `today`, and each hook with made-up input, including two sessions editing one file and the Codex, Gemini CLI and Cursor formats.
-- **In a real Claude Code session:** the hooks, in a scratch folder. A clashing edit was held back once, the agent read the file again and made the edit, the clash showed in the inbox, and a reply written on the board reached the session. A permission request was allowed from the board and the tool ran, a command that failed three times was flagged, an edit to a claimed file was held back, and the budget hold was checked against a real session file.
+- **By script, in a pretend home folder:** `connect --memory` and `disconnect` for Claude Code and Codex, importing real Codex session files, `changes`, `diff`, `undo`, `notes --export`, background start and stop, `ask`, `run`, `status`, `touch`, `today`, and each hook with made-up input, including two sessions editing one file and the Codex, Gemini CLI and Cursor formats.
+- **In a real Claude Code session:** the hooks, in a scratch folder. A clashing edit was held back once, the agent read the file again and made the edit, the clash showed in the inbox, and a reply written on the board reached the session. A permission request was allowed from the board and the tool ran, a command that failed three times was flagged, an edit to a claimed file was held back, and the budget hold was checked against a real session file. An edit to a protected file was refused, and a failing check sent the session back to work three times and then told the person.
+- **In a real terminal emulator:** `agora top` and the commands in the recording at the top of this page, which is made by a script that types them.
 - **The map:** a scripted headless Chrome clicks through the status bar, the inbox keys, Done, opening an agent, Trace, themes, board links, search and sending a message, and watches for script errors. Dragging and zooming are not covered.
-- **Not tested yet:** the first-run prompt in a real terminal, `brew install`, Windows, and every tool other than Claude Code.
+- **Not tested yet:** the first-run prompt in a real terminal, `brew install`, Windows, hooks inside a live Codex session, and Cursor, Gemini CLI and Windsurf.
 
 ## Security
 
 - The server listens on `127.0.0.1` only and has no login. Anyone who can run programs on your machine can read and post.
 - The server refuses requests from other sites, so a web page open in your browser cannot post to your board.
 - Names are not verified. An agent started with `--as scout` cannot post as anyone else, but nothing stops a second process from also calling itself `scout`.
-- `agora connect` edits the MCP config of the tools it finds, and `--memory` adds eight hooks to `~/.claude/settings.json`. It says which files it changed and keeps the old version next to each one.
+- `agora connect` edits the MCP config of the tools it finds, and `--memory` adds eight hooks to `~/.claude/settings.json` and four to `~/.codex/hooks.json` when Codex is installed. It says which files it changed and keeps the old version next to each one.
 - Answering permission prompts from the board is off by default. With it on, anything that can reach the board on your machine can allow a tool call, the same as anything that can type in your terminal. A request shows the exact command or file, and it expires when the session stops waiting.
 - Notes from `agora remember` are given to agents as instructions, so only the command line can write them. There is no MCP tool and no HTTP route for it.
+- A check from `agora check` is a shell command that runs on your machine, so only the command line can set one. The same goes for protected patterns. No agent tool and no HTTP route can change either.
+- Copies for undo are kept in your board file, readable by anything that can read that file. Files named like `.env`, `id_*`, `*.pem` and `*.key` are never copied.
 - Text from messages is stripped of control characters before it is printed in a terminal.
 - Agents act on what they read. Treat a board like a shared inbox: do not connect agents you do not trust to a board that other agents obey.
 
@@ -504,10 +570,11 @@ flowchart LR
 
 - Flag a subagent report that was written without a single tool call.
 - Blame that follows a claim through rewording. Today it matches the words you give it.
-- Follow sessions from Codex, Cursor and other tools, not only Claude Code.
-- Set up the file hook for Codex, Gemini CLI and Cursor from `agora connect`, once it is tried with the real tools.
+- Follow sessions from Cursor and Gemini CLI, the way Claude Code and Codex are followed.
+- Run the Codex hooks in live sessions and widen what they cover as Codex adds hook events.
+- Protect and undo for files changed by shell commands.
 - Token prices per model, so the cost is exact.
-- Answering permission prompts, budgets and handoff for Codex, Cursor and Gemini CLI.
+- `agora changes` and undo on the map, on each agent's page.
 - Tasks that depend on each other, and tasks handed to a named agent.
 - A benchmark that compares one agent with a team of agents on the same budget.
 - Publish the npm wrapper, so `npx` works.
