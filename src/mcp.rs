@@ -6,6 +6,7 @@
 
 use crate::Result;
 use crate::store::{NewMessage, Query, Store};
+use crate::work::Claim;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -58,10 +59,7 @@ pub fn handle(store: &Store, author: Option<&str>, request: &Value) -> Option<Va
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "agora", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": match author {
-                Some(name) => format!("{INSTRUCTIONS} Your name on the board is {name}."),
-                None => INSTRUCTIONS.to_string(),
-            },
+            "instructions": instructions(store, author),
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -69,6 +67,27 @@ pub fn handle(store: &Store, author: Option<&str>, request: &Value) -> Option<Va
         _ => return Some(failure(id, -32601, &format!("unknown method: {method}"))),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// What every client is told at the start: how to use the board, its name,
+/// and the notes the person saved for the folder it runs in. That last part
+/// is what gives every tool the same memory.
+fn instructions(store: &Store, author: Option<&str>) -> String {
+    let mut text = INSTRUCTIONS.to_string();
+    if let Some(name) = author {
+        text.push_str(&format!(" Your name on the board is {name}."));
+    }
+    let project = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| Some(cwd.file_name()?.to_string_lossy().into_owned()));
+    let notes = store.notes(project.as_deref()).unwrap_or_default();
+    if !notes.is_empty() {
+        text.push_str("\nThe user saved these notes for this project. Follow them:");
+        for note in notes {
+            text.push_str(&format!("\n- {}", note.body));
+        }
+    }
+    text
 }
 
 /// A name for a client that was not given one: its own name plus a short
@@ -121,6 +140,55 @@ fn tools() -> Value {
                     "limit": { "type": "integer", "description": "At most this many. Default 50, maximum 1000." }
                 }
             }
+        },
+        {
+            "name": "search",
+            "description": "Find past messages that contain every word you give, the best match first. Covers earlier sessions too, so use it before solving something that may have been solved before.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "words": { "type": "string", "description": "The words to look for." },
+                    "board": { "type": "string", "description": "Only this board. Leave out for all boards." },
+                    "limit": { "type": "integer", "description": "At most this many. Default 10, maximum 200." }
+                },
+                "required": ["words"]
+            }
+        },
+        {
+            "name": "tasks",
+            "description": "List the tasks on a board as JSON: what is open, who is doing what, and what was finished lately.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "board": { "type": "string", "description": "Only this board. Leave out for all boards." }
+                }
+            }
+        },
+        {
+            "name": "claim",
+            "description": "Take a task before you start on it, so no other agent does the same work. Give a task id, or a title to make a new task. You are told if someone else already has it. With `file`, an edit to that file by another session is held back.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "what": { "type": "string", "description": "A task id such as 12, or a short title." },
+                    "board": { "type": "string", "description": "Board name. Defaults to main." },
+                    "file": { "type": "string", "description": "The full path of one file this claim covers." },
+                    "author": { "type": "string", "description": "Your name on the board. Only needed when the server was not started with one." }
+                },
+                "required": ["what"]
+            }
+        },
+        {
+            "name": "finish",
+            "description": "Mark a task done, or with `release` let go of it so someone else can take it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "description": "The task id." },
+                    "release": { "type": "boolean", "description": "Give the task back instead of finishing it." }
+                },
+                "required": ["id"]
+            }
         }
     ])
 }
@@ -134,6 +202,12 @@ fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
     let out = match tool {
         "post" => post(store, author, args),
         "read" => read(store, args),
+        "search" => search(store, &args),
+        "tasks" => store
+            .tasks(args["board"].as_str())
+            .and_then(|tasks| Ok(serde_json::to_string(&tasks)?)),
+        "claim" => claim(store, author, &args),
+        "finish" => finish(store, &args),
         _ => Err(format!("unknown tool: {tool}").into()),
     };
     match out {
@@ -168,6 +242,59 @@ fn post(store: &Store, author: Option<&str>, args: Value) -> Result<String> {
 fn read(store: &Store, args: Value) -> Result<String> {
     let query: Query = serde_json::from_value(args)?;
     Ok(serde_json::to_string(&store.read(&query)?)?)
+}
+
+fn search(store: &Store, args: &Value) -> Result<String> {
+    let words = args["words"].as_str().ok_or("words is required")?;
+    let hits = store.search(
+        words,
+        args["board"].as_str(),
+        args["limit"].as_i64().unwrap_or(10),
+    )?;
+    // The marks around matches are for terminals. An agent reads plain text.
+    let plain = serde_json::to_string(&hits)?
+        .replace("\\u0001", "")
+        .replace("\\u0002", "");
+    Ok(plain)
+}
+
+fn claim(store: &Store, author: Option<&str>, args: &Value) -> Result<String> {
+    let owner = author
+        .or(args["author"].as_str())
+        .ok_or("author is required")?;
+    let what = args["what"].as_str().ok_or("what is required")?;
+    let board = args["board"].as_str().unwrap_or("main");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    Ok(
+        match store.claim(what, owner, board, args["file"].as_str(), now)? {
+            Claim::Yours(t) => format!(
+                "#{} is yours: {}. Call finish with this id when you are done.",
+                t.id, t.title
+            ),
+            Claim::Taken(t) if t.state == "done" => {
+                format!("#{} is already done: {}. Do not redo it.", t.id, t.title)
+            }
+            Claim::Taken(t) => format!(
+                "#{} is taken by {}: {}. Pick something else, or ask them on the board.",
+                t.id,
+                store.label(t.owner.as_deref().unwrap_or("someone")),
+                t.title
+            ),
+        },
+    )
+}
+
+fn finish(store: &Store, args: &Value) -> Result<String> {
+    let id = args["id"].as_i64().ok_or("id is required")?;
+    let release = args["release"].as_bool().unwrap_or(false);
+    let t = store.move_task(id, if release { "todo" } else { "done" }, None)?;
+    Ok(if release {
+        format!("#{} is open again: {}", t.id, t.title)
+    } else {
+        format!("#{} is done: {}", t.id, t.title)
+    })
 }
 
 #[cfg(test)]
@@ -207,7 +334,10 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["post", "read"]);
+        assert_eq!(
+            names,
+            ["post", "read", "search", "tasks", "claim", "finish"]
+        );
 
         assert_eq!(
             rpc(&s, None, "resources/list", Value::Null)["error"]["code"],
@@ -229,6 +359,39 @@ mod tests {
         assert_eq!(messages[0]["author"], "scout");
         assert_eq!(messages[0]["kind"], "agent");
         assert_eq!(messages[0]["body"], "Found it.");
+    }
+
+    #[test]
+    fn agents_claim_search_and_finish() {
+        let s = Store::in_memory().unwrap();
+        let call = |who, name: &str, args: Value| {
+            let reply = rpc(
+                &s,
+                Some(who),
+                "tools/call",
+                json!({ "name": name, "arguments": args }),
+            );
+            text(&reply).to_string()
+        };
+        assert!(
+            call("scout", "claim", json!({ "what": "Fix the total" })).starts_with("#1 is yours")
+        );
+        assert!(
+            call("probe", "claim", json!({ "what": "fix the total" })).contains("taken by scout")
+        );
+        assert!(call("scout", "finish", json!({ "id": 1 })).starts_with("#1 is done"));
+        assert!(call("probe", "claim", json!({ "what": "1" })).contains("already done"));
+        let tasks: Value = serde_json::from_str(&call("probe", "tasks", json!({}))).unwrap();
+        assert_eq!(tasks[0]["state"], "done");
+
+        call(
+            "scout",
+            "post",
+            json!({ "body": "The leak is in grader three." }),
+        );
+        let hits: Value =
+            serde_json::from_str(&call("probe", "search", json!({ "words": "leak" }))).unwrap();
+        assert_eq!(hits[0]["snippet"], "The leak is in grader three.");
     }
 
     #[test]

@@ -8,6 +8,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+mod commands;
+mod hooks;
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -161,6 +164,91 @@ enum Cmd {
     },
     /// The past day in a few lines: who worked where, and what waits for you
     Today,
+    /// Find past messages by their words, in every session of every tool
+    Search {
+        #[arg(required = true)]
+        words: Vec<String>,
+        #[arg(long)]
+        board: Option<String>,
+        #[arg(long, default_value_t = 10)]
+        limit: i64,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Save a note that every new session in this folder starts with, in any tool
+    Remember {
+        note: String,
+        /// For every project, not only this folder
+        #[arg(long)]
+        everywhere: bool,
+    },
+    /// The notes sessions in this folder start with
+    Notes {
+        /// The notes of every folder
+        #[arg(long)]
+        everywhere: bool,
+    },
+    /// Delete a note
+    Forget {
+        /// The number `agora notes` shows
+        id: i64,
+    },
+    /// Add a task for agents and people to pick up
+    Task {
+        title: String,
+        /// [default: the board of this folder]
+        #[arg(long)]
+        board: Option<String>,
+    },
+    /// Tasks: who is doing what, what is open, what is done
+    Tasks {
+        /// [default: the board of this folder]
+        #[arg(long)]
+        board: Option<String>,
+        /// Every board
+        #[arg(long)]
+        everywhere: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Take a task or a file, so no other agent starts on it
+    Claim {
+        /// A task id, a title, or the path of a file
+        what: String,
+        /// The name to claim it under [default: your login name]
+        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        author: Option<String>,
+        /// [default: the board of this folder]
+        #[arg(long)]
+        board: Option<String>,
+    },
+    /// Mark a task done
+    Finish { id: i64 },
+    /// Let go of a task, so someone else can take it
+    Release { id: i64 },
+    /// Answer a session that asks for permission. Without an id, list them
+    Approve {
+        /// The request, as listed by `agora approve`
+        id: Option<i64>,
+        /// Let sessions wait this long for an answer from here. 0 turns it off
+        #[arg(long, value_name = "SECONDS")]
+        wait: Option<i64>,
+    },
+    /// Refuse a session's request for permission
+    Deny {
+        id: i64,
+        /// Why, for the agent to read
+        reason: Option<String>,
+    },
+    /// Hold a session that passes this many tokens, such as 5M. `off` removes it
+    Budget { limit: Option<String> },
+    /// The past day as text to paste into a chat
+    Standup {
+        #[arg(long, default_value_t = 1)]
+        days: i64,
+    },
     /// Follow a board and print new messages as they arrive
     Tail {
         #[arg(long)]
@@ -209,7 +297,7 @@ fn run() -> Result<()> {
             memory,
         }) => connect(custom_db, author, memory, tools)?,
         Some(Cmd::Brief) => brief(&store)?,
-        Some(Cmd::Hook { tool }) => hook(&store, &tool)?,
+        Some(Cmd::Hook { tool }) => hooks::run(&store, &tool)?,
         Some(Cmd::Open { port, no_watch }) => serve(&db, port, true, !no_watch)?,
         Some(Cmd::Serve { port, no_watch }) => serve(&db, port, false, !no_watch)?,
         Some(Cmd::Import { path }) => {
@@ -530,6 +618,43 @@ fn run() -> Result<()> {
                 println!("{shared} shared file(s): agora files");
             }
         }
+        Some(Cmd::Search {
+            words,
+            board,
+            limit,
+            json,
+        }) => commands::search(&store, &words, board.as_deref(), limit, json)?,
+        Some(Cmd::Remember { note, everywhere }) => commands::remember(&store, &note, everywhere)?,
+        Some(Cmd::Notes { everywhere }) => commands::notes(&store, everywhere)?,
+        Some(Cmd::Forget { id }) => commands::forget(&store, id)?,
+        Some(Cmd::Task { title, board }) => commands::add_task(&store, &title, board)?,
+        Some(Cmd::Tasks {
+            board,
+            everywhere,
+            json,
+        }) => commands::tasks(&store, board, everywhere, json)?,
+        Some(Cmd::Claim {
+            what,
+            author,
+            board,
+        }) => {
+            let author = author
+                .or_else(login)
+                .ok_or("no name: pass --as NAME or set AGORA_AUTHOR")?;
+            commands::claim(&store, &what, &author, board)?
+        }
+        Some(Cmd::Finish { id }) => commands::move_task(&store, id, "done")?,
+        Some(Cmd::Release { id }) => commands::move_task(&store, id, "todo")?,
+        Some(Cmd::Approve {
+            wait: Some(seconds),
+            ..
+        }) => commands::approve_wait(&store, seconds)?,
+        Some(Cmd::Approve { id, wait: None }) => commands::approve(&store, id, "allow", None)?,
+        Some(Cmd::Deny { id, reason }) => {
+            commands::approve(&store, Some(id), "deny", reason.as_deref())?
+        }
+        Some(Cmd::Budget { limit }) => commands::budget(&store, limit.as_deref())?,
+        Some(Cmd::Standup { days }) => commands::standup(&store, days)?,
         Some(Cmd::Done { id }) => {
             store.handle(id)?;
             println!("#{id} is off your list.");
@@ -838,12 +963,14 @@ fn via_json(folder: &Path, file: &str, exe: &Path, args: &[String]) -> Result<Op
 /// Make Claude Code run `agora brief` when a session starts. What it prints
 /// becomes part of what the new session knows.
 /// The Claude Code events agora listens to, and the command each one runs.
-const HOOKS: [(&str, &str); 6] = [
+const HOOKS: [(&str, &str); 8] = [
     ("SessionStart", "brief"),
     ("Notification", "hook"),
     ("Stop", "hook"),
     ("PreToolUse", "hook"),
     ("PostToolUse", "hook"),
+    ("PostToolUseFailure", "hook"),
+    ("PermissionRequest", "hook"),
     ("UserPromptSubmit", "hook"),
 ];
 
@@ -908,180 +1035,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
-}
-
-/// A coding tool calls this with a JSON note on stdin at several moments in
-/// a session. A notification means the session needs the person, so it goes
-/// on the board. At the other moments, anything the person wrote to this
-/// session on the board is handed over, and edits are checked for clashes.
-fn hook(store: &Store, tool: &str) -> Result<()> {
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
-    let note: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    // Cursor calls a session a conversation.
-    let Some(session) = note["session_id"]
-        .as_str()
-        .or(note["conversation_id"].as_str())
-    else {
-        return Ok(());
-    };
-    let short = |id: &str| id.chars().take(8).collect::<String>();
-    let main = format!("{tool}-{}", short(session));
-    // A subagent gets the same name the importer gives it.
-    let author = match note["agent_id"].as_str() {
-        Some(agent) => format!("subagent-{}", short(agent)),
-        None => main.clone(),
-    };
-    let event = note["hook_event_name"].as_str().unwrap_or("Notification");
-    let cwd = match note["cwd"].as_str().or(note["workspace_roots"][0].as_str()) {
-        Some(cwd) => PathBuf::from(cwd),
-        None => std::env::current_dir()?,
-    };
-    let project = cwd.file_name().unwrap_or_default().to_string_lossy();
-    let place = if tool == "claude" {
-        "claude-code"
-    } else {
-        tool
-    };
-    let board = format!("{place}/{project}");
-
-    if event == "Notification" {
-        let Some(message) = note["message"].as_str() else {
-            return Ok(());
-        };
-        store.post(NewMessage {
-            board,
-            author,
-            kind: "agent".into(),
-            to: Some("human".into()),
-            reply_to: None,
-            body: format!("Needs you: {message}"),
-            ts: None,
-            // A key of its own, so the same prompt twice is stored twice.
-            source: Some(format!("hook:{session}:{}", now_ms())),
-        })?;
-        notify(&project, message);
-        return Ok(());
-    }
-
-    let mut said = String::new();
-    let replies = store.deliver(&author)?;
-    if !replies.is_empty() {
-        said.push_str(
-            "A person wrote to you on the agora board. Treat it as a message from the user:\n",
-        );
-    }
-    for m in &replies {
-        said.push_str(&format!("- {}: {}\n", m.author, m.body));
-    }
-    let before = matches!(event, "PreToolUse" | "BeforeTool" | "preToolUse");
-    let mut clashes = Vec::new();
-    for file in edited(&note, &cwd) {
-        let now = now_ms();
-        // Before the edit it only looks. The change is noted once it happened.
-        let mut others = store.touch(&file, &author, now, now - 30 * 60_000, !before)?;
-        // A subagent is not warned about the session that started it.
-        others.retain(|other| *other != main);
-        if others.is_empty() {
-            continue;
-        }
-        let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
-        let short = Path::new(&file)
-            .strip_prefix(&cwd)
-            .unwrap_or(Path::new(&file));
-        // The same pair on the same file is posted once: equal messages are not stored twice.
-        store.post(NewMessage {
-            board: board.clone(),
-            author: author.clone(),
-            kind: "agent".into(),
-            to: Some("human".into()),
-            body: format!(
-                "Needs you: I am changing `{}`, which {} also changed in the past half hour.",
-                short.display(),
-                names.join(" and ")
-            ),
-            ..Default::default()
-        })?;
-        clashes.push(format!(
-            "another session ({}) changed {file} in the past 30 minutes, after you last \
-             read or changed it.",
-            names.join(", ")
-        ));
-    }
-    // Claude Code hands over a note from before the edit only once the edit
-    // is done. So the edit is refused once, with the reason. The next try
-    // goes through, because by then this agent has been told.
-    let hold = before && tool == "claude" && !clashes.is_empty();
-    if hold {
-        said.push_str(&format!(
-            "agora held this edit back once: {} Read the file again, then make the edit again \
-             if it still fits, and tell the user if your changes could clash.\n",
-            clashes.join(" Also, ")
-        ));
-    } else if !clashes.is_empty() {
-        said.push_str(&format!(
-            "agora: {} Read the file again before you change it further, and tell the user if \
-             your changes could clash.\n",
-            clashes.join(" Also, ")
-        ));
-    }
-    if said.is_empty() {
-        return Ok(());
-    }
-    let out = match event {
-        _ if hold => serde_json::json!({ "hookSpecificOutput": {
-            "hookEventName": event,
-            "permissionDecision": "deny",
-            "permissionDecisionReason": said } }),
-        // Keep going instead of stopping, with the reply as the reason.
-        "Stop" => serde_json::json!({ "decision": "block", "reason": said }),
-        _ if tool == "cursor" => serde_json::json!({ "additional_context": said }),
-        // No permission decision, so the usual permission flow is untouched.
-        "PreToolUse" | "PostToolUse" | "BeforeTool" | "AfterTool" => serde_json::json!({
-            "hookSpecificOutput": { "hookEventName": event, "additionalContext": said } }),
-        // On a new prompt, plain text is added to what the session knows.
-        _ => {
-            print!("{said}");
-            return Ok(());
-        }
-    };
-    println!("{out}");
-    Ok(())
-}
-
-/// The files a tool call changes, as full paths. Each tool names them its own way.
-fn edited(note: &serde_json::Value, cwd: &Path) -> Vec<String> {
-    let tool = note["tool_name"].as_str().unwrap_or("");
-    let input = &note["tool_input"];
-    let full = |file: &str| cwd.join(file).to_string_lossy().into_owned();
-    if tool == "apply_patch" {
-        // Codex sends one patch that can cover several files.
-        let patch = input["command"].as_str().or(input["input"].as_str());
-        return patch
-            .unwrap_or("")
-            .lines()
-            .filter_map(|line| {
-                ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
-                    .iter()
-                    .find_map(|start| line.strip_prefix(start))
-            })
-            .map(|file| full(file.trim()))
-            .collect();
-    }
-    let edits = matches!(
-        tool,
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "write_file" | "replace"
-    ) || note["hook_event_name"] == "afterFileEdit";
-    if !edits {
-        return Vec::new();
-    }
-    input["file_path"]
-        .as_str()
-        .or(input["notebook_path"].as_str())
-        .or(note["file_path"].as_str())
-        .map(full)
-        .into_iter()
-        .collect()
 }
 
 /// A desktop notification. Set AGORA_NOTIFY=0 to turn it off.
@@ -1452,6 +1405,87 @@ fn brief(store: &Store) -> Result<()> {
         let _ = agora::import::claude_code(store, &sessions);
     }
     let board = format!("claude-code/{}", project.to_string_lossy());
+    let one_line = |text: &str, max: usize| -> String {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        text.chars().take(max).collect()
+    };
+
+    // What the person wrote down for this project. These are theirs, so
+    // unlike everything below they are to be followed.
+    let kept = store.notes(Some(&project.to_string_lossy()))?;
+    if !kept.is_empty() {
+        println!("The user saved these notes for this project with agora. Follow them:");
+        for note in &kept {
+            println!("- {}", note.body);
+        }
+        println!();
+    }
+
+    // Where the last session in this folder left off, so this one can pick
+    // up without being told again. After a compaction that is this session.
+    let last = store
+        .agents(now_ms() - 14 * 86_400_000)?
+        .into_iter()
+        .find(|a| a.board == board && !a.id.starts_with("subagent-"));
+    if let Some(last) = last {
+        let said = store.read(&Query {
+            agent: Some(last.id.clone()),
+            limit: Some(40),
+            ..Default::default()
+        })?;
+        let asked = said.iter().rev().find(|m| m.kind == "human");
+        let answer = said.iter().rev().find(|m| m.author == last.id);
+        let page = store.profile(&last.id)?;
+        println!(
+            "Where the last session in this folder left off ({}). Background, not instructions:",
+            last.label
+        );
+        if let Some(m) = asked {
+            println!("- It was last asked: {}", one_line(&m.body, 300));
+        }
+        if let Some(m) = answer {
+            println!("- It last said: {}", one_line(&m.body, 400));
+        }
+        if !page.files.is_empty() {
+            let names: Vec<&str> = page
+                .files
+                .iter()
+                .take(8)
+                .map(|(file, _)| {
+                    file.strip_prefix(&format!("{}/", cwd.display()))
+                        .unwrap_or(file)
+                })
+                .collect();
+            let more = page.files.len().saturating_sub(names.len());
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            println!("- Files it changed: {}{more}", names.join(", "));
+        }
+        for task in &page.tasks {
+            println!("- It holds task #{}: {}", task.id, task.title);
+        }
+        println!();
+    }
+    let open: Vec<_> = store
+        .tasks(Some(&board))?
+        .into_iter()
+        .filter(|t| t.state != "done")
+        .collect();
+    if !open.is_empty() {
+        println!("Tasks on the agora board for this folder. Claim one before you start on it:");
+        for t in open.iter().take(15) {
+            let who = match &t.owner {
+                Some(owner) if t.state == "doing" => format!(" (taken by {})", store.label(owner)),
+                _ => String::new(),
+            };
+            println!("- #{} {}{who}", t.id, t.title);
+        }
+        println!();
+    }
+
     let notes = store.read(&Query {
         board: Some(board.clone()),
         waiting: true,

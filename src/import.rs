@@ -166,12 +166,17 @@ fn count_usage(store: &Store, r: &Value) -> Result<()> {
         Some(id) => subagent(id),
         None => session_agent(session),
     };
+    let ts = match r["timestamp"].as_str() {
+        Some(iso) => store.iso_to_ms(iso)?.unwrap_or(0),
+        None => 0,
+    };
     store.add_usage(
         id,
         &author,
         n("input_tokens") + n("cache_creation_input_tokens"),
         n("cache_read_input_tokens"),
         n("output_tokens"),
+        ts,
     )
 }
 

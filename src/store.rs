@@ -184,7 +184,7 @@ pub struct Board {
 }
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Store {
@@ -204,7 +204,10 @@ impl Store {
         // for a writer instead of failing.
         conn.busy_timeout(Duration::from_secs(30))?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { conn })
+        conn.execute_batch(crate::work::SCHEMA)?;
+        let store = Self { conn };
+        store.migrate()?;
+        Ok(store)
     }
 
     pub fn post(&self, m: NewMessage) -> Result<Posted> {
@@ -475,15 +478,17 @@ impl Store {
         fresh: i64,
         cached: i64,
         written: i64,
+        ts: i64,
     ) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO usage (source, author, fresh, cached, written)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO usage (source, author, fresh, cached, written, ts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (source) DO UPDATE SET
                fresh = MAX(fresh, excluded.fresh),
                cached = MAX(cached, excluded.cached),
-               written = MAX(written, excluded.written)",
-            (source, author, fresh, cached, written),
+               written = MAX(written, excluded.written),
+               ts = excluded.ts",
+            (source, author, fresh, cached, written, ts),
         )?;
         Ok(())
     }
@@ -581,7 +586,8 @@ impl Store {
         Ok(self.conn.query_row(
             "SELECT (SELECT COALESCE(MAX(id), 0) FROM messages) || '.' ||
                     (SELECT COUNT(*) FROM handled) || '.' ||
-                    (SELECT COUNT(*) FROM labels)",
+                    (SELECT COUNT(*) FROM labels) || '.' ||
+                    (SELECT COALESCE(SUM(value), 0) FROM meta WHERE key = 'rev')",
             [],
             |r| r.get(0),
         )?)
@@ -632,7 +638,7 @@ impl Store {
     }
 }
 
-fn to_message(r: &Row<'_>) -> rusqlite::Result<Message> {
+pub(crate) fn to_message(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
         id: r.get(0)?,
         ts: r.get(1)?,
@@ -646,7 +652,7 @@ fn to_message(r: &Row<'_>) -> rusqlite::Result<Message> {
     })
 }
 
-fn name<'a>(field: &str, value: &'a str) -> Result<&'a str> {
+pub(crate) fn name<'a>(field: &str, value: &'a str) -> Result<&'a str> {
     let value = value.trim();
     if value.is_empty() {
         return Err(format!("{field} is empty").into());
@@ -666,13 +672,13 @@ fn normalize(body: &str) -> String {
 
 /// FNV-1a. Written out because the hash is stored on disk and must not
 /// change between Rust versions, which std's hasher may.
-fn fnv1a(s: &str) -> u64 {
+pub(crate) fn fnv1a(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -888,9 +894,9 @@ mod tests {
         let s = Store::in_memory().unwrap();
         s.post(msg("scout", "found the leak in grader three"))
             .unwrap();
-        s.add_usage("m1", "scout", 100, 5000, 10).unwrap();
-        s.add_usage("m1", "scout", 100, 5000, 40).unwrap();
-        s.add_usage("m2", "scout", 50, 0, 20).unwrap();
+        s.add_usage("m1", "scout", 100, 5000, 10, 0).unwrap();
+        s.add_usage("m1", "scout", 100, 5000, 40, 0).unwrap();
+        s.add_usage("m2", "scout", 50, 0, 20, 0).unwrap();
         let want = Usage {
             author: "scout".into(),
             fresh: 150,
