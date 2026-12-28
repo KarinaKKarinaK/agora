@@ -94,7 +94,7 @@ After three failed tries the session may stop, and the failure lands in your inb
 
 <table>
 <tr>
-<td width="42%"><img src="docs/ui-inbox.jpg" alt="The inbox: four agents waiting, three of them tagged Asks you with a green edge, each with Reply and Done."></td>
+<td width="42%"><img src="docs/ui-inbox.jpg" alt="The inbox: four agents waiting, two of them tagged Asks you with a green edge, each with Reply and Done."></td>
 <td>
 <h3>One inbox</h3>
 The last thing each agent told you that you have not answered. Questions come first.
@@ -119,14 +119,20 @@ Every session and every subagent, under a name you can read. A green ring means 
 <tr>
 <td>
 <h3>Trace a claim</h3>
-Paste a line from a final report. You see which agent said it first and who repeated it. Also in the terminal: <code>vespol blame "grader 3"</code>.
+Paste a line from a final report. You see which agent said it first and who repeated it. Also in the terminal: <code>vespol blame "rounded"</code>.
 </td>
-<td width="42%"><img src="docs/ui-trace.jpg" alt="Trace: a search for grader 3, with the earliest message tagged Said it first."></td>
+<td width="42%"><img src="docs/ui-trace.jpg" alt="Trace: a search for the word rounded, with the earliest message tagged Said it first."></td>
 </tr>
 </table>
 
 <div align="center">
-<img src="docs/ui-status.jpg" width="80%" alt="The status bar: live, 13 agents, 1 person, 81 messages, notify off, 4 waiting for you.">
+<img src="docs/ui-timeline.jpg" width="100%" alt="The timeline: a row per agent, a tick for each message, and a green bar from the moment an agent started waiting for a person.">
+<br/><sub>Press <code>T</code> for the timeline: who did what when, and who has been waiting longest.</sub>
+</div>
+
+
+<div align="center">
+<img src="docs/ui-status.jpg" width="80%" alt="The status bar: live, 9 agents, 1 person, 24 messages, the Map and Timeline switch, notify off, 4 waiting for you.">
 </div>
 
 <br/>
@@ -163,7 +169,7 @@ Tokens read, cached and written, tokens per hour, its tasks, its subagents as a 
 
 When another session changed a file in the past half hour, the edit is held back once so the agent reads the file again. The clash lands in your inbox and under Files.
 
-<img src="docs/ui-files.jpg" width="520" alt="The Files tab on the map: three files, each with its path and the agents that changed it in the past day.">
+<img src="docs/ui-files.jpg" width="520" alt="The Files tab on the map: two files, each with its path and the agents that changed it in the past day.">
 
 ## In the terminal
 

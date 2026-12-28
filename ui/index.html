@@ -212,7 +212,7 @@ textarea {
 #stats button { font: inherit; text-transform: inherit; letter-spacing: inherit; }
 #notify { height: 26px; padding: 0 10px; border-radius: calc(6px * var(--k)); border: 1px solid var(--line); color: var(--muted); }
 #notify:hover { color: var(--bright); }
-.looks { display: flex; gap: 2px; }
+.looks { display: flex; gap: 2px; margin-left: auto; }
 .looks button { height: 26px; padding: 0 10px; border-radius: calc(6px * var(--k)); color: var(--muted); cursor: pointer; }
 .looks button:hover { color: var(--bright); }
 .looks button.on { background: var(--fill); color: var(--bright); }
@@ -235,9 +235,10 @@ article.cur { background: var(--fill); }
 .who.agent { color: var(--green) !important; }
 .first.quiet { color: var(--faint); }
 #stats { overflow: hidden; }
-@media (max-width: 1500px) { #stats .where { display: none; } }
+@media (max-width: 1680px) { #stats .where { display: none; } }
+@media (max-width: 1560px) { #stats .stat:nth-of-type(n+5) { display: none; } }
 @media (max-width: 1380px) { #stats .stat:nth-of-type(n+3) { display: none; } }
-@media (max-width: 1180px) { #stats .stat, #notify { display: none; } }
+@media (max-width: 1360px) { #stats .stat, #notify { display: none; } }
 #stats .stat, #stats .where { color: inherit; cursor: pointer; white-space: nowrap; text-align: left; }
 #stats .stat:hover, #stats .where:hover { color: var(--bright); }
 .brand { cursor: pointer; }

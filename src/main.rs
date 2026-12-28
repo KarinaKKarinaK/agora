@@ -969,6 +969,7 @@ fn connect(
         let known: Vec<&str> = TOOLS.iter().map(|t| t.0).collect();
         return Err(format!("unknown tool {unknown:?}. Known: {}", known.join(", ")).into());
     }
+    forget_old_name()?;
     let exe = std::env::current_exe()?;
     let mut args: Vec<String> = Vec::new();
     if let Some(db) = custom_db {
@@ -1382,6 +1383,58 @@ fn on_path(program: &str) -> bool {
     })
 }
 
+/// The tool used to be called agora. Whatever an install under that name
+/// left in the coding tools' settings is taken out, so nothing runs twice.
+fn forget_old_name() -> Result<()> {
+    const OLD: &str = "agora";
+    let mut found = false;
+    for (_, _, how) in &TOOLS {
+        match how {
+            How::Cli(program, _, remove) => {
+                let args = remove.iter().map(|a| if *a == "vespol" { OLD } else { a });
+                found |= Command::new(program)
+                    .args(args)
+                    .output()
+                    .is_ok_and(|out| out.status.success());
+            }
+            How::Json(folder, file) => {
+                let path = home().join(folder).join(file);
+                let mut config = read_json(&path);
+                let had = config["mcpServers"]
+                    .as_object_mut()
+                    .is_some_and(|servers| servers.remove(OLD).is_some());
+                if had {
+                    std::fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
+                    found = true;
+                }
+            }
+        }
+    }
+    for (_, path, _) in hook_files() {
+        let mut settings = read_json(&path);
+        let mut removed = 0;
+        if let Some(hooks) = settings["hooks"].as_object_mut() {
+            for list in hooks.values_mut().filter_map(|v| v.as_array_mut()) {
+                let before = list.len();
+                list.retain(|hook| {
+                    let hook = hook.to_string();
+                    !hook.contains(OLD) || hook.contains("vespol")
+                });
+                removed += before - list.len();
+            }
+            hooks.retain(|_, list| list.as_array().is_none_or(|l| !l.is_empty()));
+        }
+        if removed > 0 {
+            std::fs::write(&path, serde_json::to_string_pretty(&settings)? + "\n")?;
+            found = true;
+        }
+    }
+    if found {
+        println!("  Removed what the install under the old name, agora, left behind.");
+    }
+    Ok(())
+}
+
 fn read_json(path: &Path) -> serde_json::Value {
     std::fs::read_to_string(path)
         .ok()
@@ -1488,6 +1541,7 @@ fn disconnect(only: Vec<String>) -> Result<()> {
         let known: Vec<&str> = TOOLS.iter().map(|t| t.0).collect();
         return Err(format!("unknown tool {unknown:?}. Known: {}", known.join(", ")).into());
     }
+    forget_old_name()?;
     println!();
     for (name, title, how) in &TOOLS {
         if !only.is_empty() && !only.iter().any(|o| o == name) {
