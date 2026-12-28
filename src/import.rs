@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn imports_a_session_and_its_subagent() {
-        let dir = std::env::temp_dir().join(format!("agora-import-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vespol-import-{}", std::process::id()));
         let mut meta = record("u3", "user", json!("hidden"));
         meta["isMeta"] = json!(true);
         write(
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn tokens_are_counted_from_only_what_was_added() {
-        let file = std::env::temp_dir().join(format!("agora-count-{}.jsonl", std::process::id()));
+        let file = std::env::temp_dir().join(format!("vespol-count-{}.jsonl", std::process::id()));
         let record = |id: &str, tokens: i64| {
             serde_json::json!({ "type": "assistant", "sessionId": "abcdefgh-1",
                 "message": { "id": id, "usage": { "input_tokens": tokens, "output_tokens": 1 } } })

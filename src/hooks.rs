@@ -1,4 +1,4 @@
-//! What runs when a coding tool calls `agora hook`: at each moment in a
+//! What runs when a coding tool calls `vespol hook`: at each moment in a
 //! session the tool hands over a JSON note on stdin, and what is printed
 //! here goes back to the tool or to the agent.
 //!
@@ -6,13 +6,13 @@
 //! treated as text: stored, shown and compared, never run.
 
 use crate::{count, notify, now_ms};
-use agora::Result;
-use agora::store::{NewMessage, Store};
-use agora::work::glob;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use vespol::Result;
+use vespol::store::{NewMessage, Store};
+use vespol::work::glob;
 
 /// A clash counts when two sessions change a file within this long.
 const CLASH_MS: i64 = 30 * 60_000;
@@ -169,7 +169,7 @@ impl Call<'_> {
                 "deny" => json!({
                     "behavior": "deny",
                     "message": reason
-                        .unwrap_or_else(|| "The user said no to this on the agora board.".into()),
+                        .unwrap_or_else(|| "The user said no to this on the vespol board.".into()),
                 }),
                 _ => return Ok(()),
             };
@@ -199,7 +199,7 @@ impl Call<'_> {
         let replies = self.store.deliver(&self.author)?;
         if !replies.is_empty() {
             said.push_str(
-                "A person wrote to you on the agora board. Treat it as a message from the user:\n",
+                "A person wrote to you on the vespol board. Treat it as a message from the user:\n",
             );
         }
         for m in &replies {
@@ -242,7 +242,7 @@ impl Call<'_> {
         // once the call is done. So the call is refused, with the reason.
         let refuse = before && self.tool == "claude" && !held.is_empty();
         for reason in &held {
-            said.push_str(&format!("agora: {reason}\n"));
+            said.push_str(&format!("vespol: {reason}\n"));
         }
         if said.is_empty() {
             return Ok(());
@@ -323,7 +323,7 @@ impl Call<'_> {
         }
         Ok(Some(format!(
             "{} claimed {file} and is working on it (task #{}: {}). Leave it alone, or ask them \
-             on the agora board first. If you must change it anyway, make the edit again.",
+             on the vespol board first. If you must change it anyway, make the edit again.",
             self.store.label(owner),
             task.id,
             task.title
@@ -374,7 +374,7 @@ impl Call<'_> {
         }
         Ok(Some(format!(
             "this session passed its token budget ({} used, {} allowed). The user has been asked \
-             on the agora board. Stop here, tell the user you are waiting for them to raise the \
+             on the vespol board. Stop here, tell the user you are waiting for them to raise the \
              budget, and do not try other tools.",
             count(used),
             count(limit)
@@ -387,7 +387,7 @@ impl Call<'_> {
         }
         let key = format!("read:{}", file.display());
         let from = self.store.mark(&key, "")? as u64;
-        if let Ok(next) = agora::import::count_new(self.store, file, from) {
+        if let Ok(next) = vespol::import::count_new(self.store, file, from) {
             self.store.set_mark(&key, "", next as i64)?;
         }
         Ok(())
@@ -475,7 +475,7 @@ impl Call<'_> {
                     let (ok, output) = run_check(&command, folder, AFTER_TIMEOUT);
                     if !ok {
                         said.push_str(&format!(
-                            "agora: the user runs `{command}` after every edit to files like \
+                            "vespol: the user runs `{command}` after every edit to files like \
                              `{pattern}`. After your edit to {file} it fails. Fix that before \
                              you go on. Its output ends with:\n{}\n",
                             tail(&output, 2000)
@@ -573,7 +573,7 @@ impl Call<'_> {
         }
         self.store.set_mark("check:failed", &self.author, fails)?;
         Ok(Some(format!(
-            "agora: the user requires `{command}` to pass before you stop, and it fails (try \
+            "vespol: the user requires `{command}` to pass before you stop, and it fails (try \
              {fails} of {CHECK_TRIES}). Fix what it reports, then finish. Its output ends \
              with:\n{end}\n"
         )))
@@ -605,7 +605,7 @@ impl Call<'_> {
             )?;
         }
         Ok(Some(format!(
-            "agora: this exact command has now failed {times} times in a row. Running it again \
+            "vespol: this exact command has now failed {times} times in a row. Running it again \
              will not help. Read the error, change the approach, or ask the user.\n"
         )))
     }
@@ -619,7 +619,7 @@ impl Call<'_> {
         }
         let tool = self.note["tool_name"].as_str().unwrap_or("");
         let command = self.note["tool_input"]["command"].as_str().unwrap_or("");
-        if tool != "mcp__agora__claim" && !command.contains("agora claim") {
+        if tool != "mcp__vespol__claim" && !command.contains("vespol claim") {
             return Ok(());
         }
         let said = self.note["tool_response"].to_string();
@@ -737,9 +737,9 @@ mod shield_tests {
 }
 
 /// Run the person's check in `folder`. Returns whether it passed and what
-/// it printed. The command comes from `agora check`, typed by the person.
+/// it printed. The command comes from `vespol check`, typed by the person.
 fn run_check(command: &str, folder: &Path, limit: Duration) -> (bool, String) {
-    let log = std::env::temp_dir().join(format!("agora-check-{}.log", std::process::id()));
+    let log = std::env::temp_dir().join(format!("vespol-check-{}.log", std::process::id()));
     let run = || -> std::io::Result<bool> {
         let out = std::fs::File::create(&log)?;
         let (shell, flag) = if cfg!(windows) {
@@ -776,7 +776,7 @@ fn run_check(command: &str, folder: &Path, limit: Duration) -> (bool, String) {
     match result {
         Ok(ok) => (ok, output),
         Err(e) => {
-            output.push_str(&format!("\nagora could not finish the check: {e}"));
+            output.push_str(&format!("\nvespol could not finish the check: {e}"));
             (false, output)
         }
     }

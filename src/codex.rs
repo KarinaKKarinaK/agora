@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_codex_session_becomes_an_agent_with_tokens_and_files() {
-        let dir = std::env::temp_dir().join(format!("agora-codex-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vespol-codex-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("rollout-2026-01-02T03-04-05-0199aaaa-bbbb.jsonl");
         let at = "2026-01-02T03:04:05.000Z";

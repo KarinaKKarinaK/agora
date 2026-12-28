@@ -2,11 +2,11 @@
 //! a thin layer over the store: read the arguments, call it, print.
 
 use crate::{BOLD, DIM, GREEN, count, now_ms, paint};
-use agora::Result;
-use agora::store::{Query, Store};
-use agora::work::{Claim, MARK, Snapshot, Task};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vespol::Result;
+use vespol::store::{Query, Store};
+use vespol::work::{Claim, MARK, Snapshot, Task};
 
 /// The name of the folder you are in. Notes and boards are kept per folder.
 pub fn project() -> Result<String> {
@@ -109,12 +109,12 @@ pub fn latest(dir: &Path, count: usize) -> Result<Vec<PathBuf>> {
     Ok(level.into_iter().rev().take(count).collect())
 }
 
-const NOTES_START: &str = "<!-- agora notes: start. Change them with `agora remember` and `agora forget`, then export again. -->";
-const NOTES_END: &str = "<!-- agora notes: end -->";
+const NOTES_START: &str = "<!-- vespol notes: start. Change them with `vespol remember` and `vespol forget`, then export again. -->";
+const NOTES_END: &str = "<!-- vespol notes: end -->";
 
 /// Write the notes into a file that tools read by themselves, such as
 /// AGENTS.md. Only the part between the two marks is replaced.
-fn export(file: &Path, notes: &[agora::work::Note]) -> Result<()> {
+fn export(file: &Path, notes: &[vespol::work::Note]) -> Result<()> {
     let mut block = format!("{NOTES_START}\n");
     for n in notes {
         block.push_str(&format!("- {}\n", n.body));
@@ -142,7 +142,7 @@ pub fn notes(store: &Store, everywhere: bool, file: Option<&Path>) -> Result<()>
     }
     let notes = store.notes(if everywhere { None } else { Some(&project) })?;
     if notes.is_empty() {
-        println!("No notes yet. Add one: agora remember \"we use pnpm, never npm\"");
+        println!("No notes yet. Add one: vespol remember \"we use pnpm, never npm\"");
     }
     for n in notes {
         let scope = if n.project == "*" {
@@ -162,7 +162,7 @@ pub fn notes(store: &Store, everywhere: bool, file: Option<&Path>) -> Result<()>
 
 pub fn forget(store: &Store, id: i64) -> Result<()> {
     if !store.forget(id)? {
-        return Err(format!("there is no note {id}. List them: agora notes").into());
+        return Err(format!("there is no note {id}. List them: vespol notes").into());
     }
     println!("Note {id} is gone.");
     Ok(())
@@ -184,7 +184,7 @@ pub fn tasks(store: &Store, board: Option<String>, everywhere: bool, json: bool)
         return Ok(());
     }
     if tasks.is_empty() {
-        println!("No tasks on {board}. Add one: agora task \"Fix the checkout total\"");
+        println!("No tasks on {board}. Add one: vespol task \"Fix the checkout total\"");
     }
     for (state, title) in [("doing", "Doing"), ("todo", "To do"), ("done", "Done")] {
         let group: Vec<&Task> = tasks.iter().filter(|t| t.state == state).collect();
@@ -221,7 +221,7 @@ pub fn claim(store: &Store, what: &str, owner: &str, board: Option<String>) -> R
             if t.file.is_some() {
                 println!("Another session that tries to change this file is told you have it.");
             }
-            println!("When you are done: agora finish {}", t.id);
+            println!("When you are done: vespol finish {}", t.id);
         }
         Claim::Taken(t) if t.state == "done" => {
             return Err(format!("#{} is already done: {}", t.id, t.title).into());
@@ -257,7 +257,7 @@ pub fn approve(store: &Store, id: Option<i64>, decision: &str, reason: Option<&s
         if open.is_empty() {
             println!("No session is waiting for permission.");
             if store.setting("approve_wait")? == 0 {
-                println!("Answering from here is off. Turn it on: agora approve --wait 60");
+                println!("Answering from here is off. Turn it on: vespol approve --wait 60");
             }
         }
         for a in open {
@@ -269,7 +269,7 @@ pub fn approve(store: &Store, id: Option<i64>, decision: &str, reason: Option<&s
             );
             let detail: String = a.detail.chars().filter(|c| !c.is_control()).collect();
             println!("    {}: {detail}", a.tool);
-            println!("    agora approve {0}   or   agora deny {0}", a.id);
+            println!("    vespol approve {0}   or   vespol deny {0}", a.id);
         }
         return Ok(());
     };
@@ -297,9 +297,9 @@ pub fn approve_wait(store: &Store, seconds: i64) -> Result<()> {
     } else {
         println!(
             "On. A session that needs permission waits up to {seconds} seconds for your answer \
-             on the map or from `agora approve`."
+             on the map or from `vespol approve`."
         );
-        println!("Its own terminal keeps working as before. Needs: agora connect --memory");
+        println!("Its own terminal keeps working as before. Needs: vespol connect --memory");
     }
     Ok(())
 }
@@ -324,11 +324,11 @@ pub fn check(store: &Store, command: Option<&str>, off: bool) -> Result<()> {
                 paint(
                     DIM,
                     "It runs when a session that changed files wants to stop. A failure sends \
-                     it back to work, three times at most. Needs: agora connect --memory"
+                     it back to work, three times at most. Needs: vespol connect --memory"
                 )
             );
         }
-        None => println!("No check for this folder. Set one: agora check \"cargo test\""),
+        None => println!("No check for this folder. Set one: vespol check \"cargo test\""),
     }
     Ok(())
 }
@@ -340,7 +340,7 @@ pub fn protect(store: &Store, pattern: Option<&str>) -> Result<()> {
     }
     let patterns = store.protected(&folder)?;
     if patterns.is_empty() {
-        println!("Nothing is protected here. Try: agora protect \"migrations/*\"");
+        println!("Nothing is protected here. Try: vespol protect \"migrations/*\"");
         return Ok(());
     }
     println!("Agents are kept from changing these, in this folder and below:");
@@ -357,7 +357,7 @@ pub fn protect(store: &Store, pattern: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Shell commands that are refused when `agora block --defaults` is used.
+/// Shell commands that are refused when `vespol block --defaults` is used.
 const BLOCK_DEFAULTS: [&str; 7] = [
     "git push*--force",
     "git push* -f",
@@ -380,8 +380,8 @@ pub fn block(store: &Store, pattern: Option<&str>, defaults: bool) -> Result<()>
     }
     let rules = store.rules(&folder, "block")?;
     if rules.is_empty() {
-        println!("No shell command is blocked here. Try: agora block \"git push --force\"");
-        println!("Or start from a short list of destructive ones: agora block --defaults");
+        println!("No shell command is blocked here. Try: vespol block \"git push --force\"");
+        println!("Or start from a short list of destructive ones: vespol block --defaults");
         return Ok(());
     }
     println!("Agents are refused shell commands that contain any of these, here and below:");
@@ -400,7 +400,7 @@ pub fn block(store: &Store, pattern: Option<&str>, defaults: bool) -> Result<()>
 
 pub fn unblock(store: &Store, pattern: &str) -> Result<()> {
     if !store.drop_rule(&folder()?, "block", pattern.trim())? {
-        return Err(format!("{pattern:?} is not blocked here. List them: agora block").into());
+        return Err(format!("{pattern:?} is not blocked here. List them: vespol block").into());
     }
     println!("{pattern} can be run again.");
     Ok(())
@@ -416,13 +416,13 @@ pub fn after(store: &Store, pattern: Option<&str>, command: Option<&str>, off: b
         }
         (Some(pattern), Some(command)) => store.add_rule(&folder, "after", pattern, command)?,
         (Some(_), None) => {
-            return Err("give the command too: agora after \"*.rs\" \"cargo check\"".into());
+            return Err("give the command too: vespol after \"*.rs\" \"cargo check\"".into());
         }
         (None, _) => {}
     }
     let rules = store.rules(&folder, "after")?;
     if rules.is_empty() {
-        println!("Nothing runs after edits here. Try: agora after \"*.rs\" \"cargo check\"");
+        println!("Nothing runs after edits here. Try: vespol after \"*.rs\" \"cargo check\"");
         return Ok(());
     }
     println!("After an agent edits a matching file, here and below:");
@@ -441,7 +441,7 @@ pub fn after(store: &Store, pattern: Option<&str>, command: Option<&str>, off: b
 
 pub fn unprotect(store: &Store, pattern: &str) -> Result<()> {
     if !store.unprotect(&folder()?, pattern.trim_start_matches("./"))? {
-        return Err(format!("{pattern} is not protected here. List them: agora protect").into());
+        return Err(format!("{pattern} is not protected here. List them: vespol protect").into());
     }
     println!("{pattern} can be changed again.");
     Ok(())
@@ -481,12 +481,12 @@ pub fn changes(store: &Store, agent: Option<&str>) -> Result<()> {
         .filter(|k| k.author != "undo" && only.as_ref().is_none_or(|id| *id == k.author))
         .collect();
     if kept.is_empty() {
-        println!("No agent changed a file in the past week, as far as agora saw.");
+        println!("No agent changed a file in the past week, as far as vespol saw.");
         println!(
             "{}",
             paint(
                 DIM,
-                "Copies are kept for Claude Code edits. Needs: agora connect --memory"
+                "Copies are kept for Claude Code edits. Needs: vespol connect --memory"
             )
         );
         return Ok(());
@@ -521,7 +521,7 @@ pub fn changes(store: &Store, agent: Option<&str>) -> Result<()> {
         "{}",
         paint(
             DIM,
-            "See one: agora diff FILE    Take one back: agora undo FILE"
+            "See one: vespol diff FILE    Take one back: vespol undo FILE"
         )
     );
     Ok(())
@@ -546,7 +546,7 @@ fn kept_copy(store: &Store, file: &Path, agent: Option<&str>) -> Result<(PathBuf
     });
     let found = kept.into_iter().next_back().ok_or_else(|| {
         format!(
-            "agora has no earlier copy of {}. It keeps one when a Claude Code session first \
+            "vespol has no earlier copy of {}. It keeps one when a Claude Code session first \
              changes a file.",
             file.display()
         )
@@ -556,7 +556,7 @@ fn kept_copy(store: &Store, file: &Path, agent: Option<&str>) -> Result<(PathBuf
 
 pub fn diff(store: &Store, file: &Path, agent: Option<&str>) -> Result<()> {
     let (path, kept) = kept_copy(store, file, agent)?;
-    let before = std::env::temp_dir().join(format!("agora-before-{}", std::process::id()));
+    let before = std::env::temp_dir().join(format!("vespol-before-{}", std::process::id()));
     std::fs::write(&before, kept.body.as_deref().unwrap_or_default())?;
     println!(
         "{}",
@@ -620,7 +620,7 @@ pub fn undo(store: &Store, file: &Path, agent: Option<&str>) -> Result<()> {
     }
     if kept.author != "undo" {
         println!(
-            "Changed your mind? agora undo {} --agent undo",
+            "Changed your mind? vespol undo {} --agent undo",
             file.display()
         );
     }
@@ -650,7 +650,7 @@ pub fn budget(store: &Store, limit: Option<&str>) -> Result<()> {
         store.set_setting("budget", n)?;
     }
     match store.setting("budget")? {
-        0 => println!("No budget. Set one: agora budget 5M"),
+        0 => println!("No budget. Set one: vespol budget 5M"),
         n => {
             println!(
                 "Each session is held when it passes {} tokens, and again after every {} more.",
@@ -663,7 +663,7 @@ pub fn budget(store: &Store, limit: Option<&str>) -> Result<()> {
                 paint(
                     DIM,
                     "Counts tokens read and written, not what came from the cache. \
-                     Needs: agora connect --memory"
+                     Needs: vespol connect --memory"
                 )
             );
         }

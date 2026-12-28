@@ -1,4 +1,4 @@
-//! `agora top`: your agents in the terminal, live. Who is working, who is
+//! `vespol top`: your agents in the terminal, live. Who is working, who is
 //! waiting, what each one last said, and keys to answer them.
 //!
 //! Kept simple: plain escape codes and `stty`, no terminal library. Where
@@ -6,12 +6,12 @@
 //! table once and ends.
 
 use crate::{count, login, now_ms, plain};
-use agora::Result;
-use agora::store::{NewMessage, Query, Store};
-use agora::work::{Agent, Approval};
 use std::io::{IsTerminal, Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use vespol::Result;
+use vespol::store::{NewMessage, Query, Store};
+use vespol::work::{Agent, Approval};
 
 /// An agent that wrote this recently counts as working.
 const WORKING_MS: i64 = 2 * 60_000;
@@ -80,7 +80,7 @@ fn frame(
             "1",
             fit(
                 &format!(
-                    "agora  {} agents in the past day, {} waiting for you, {} asking permission",
+                    "vespol  {} agents in the past day, {} waiting for you, {} asking permission",
                     view.agents.len(),
                     waiting,
                     view.asks.len()

@@ -28,17 +28,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --release --target ${{ matrix.target }}
       - if: runner.os != 'Windows'
-        run: tar czf agora-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release agora
+        run: tar czf vespol-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release vespol
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path target/${{ matrix.target }}/release/agora.exe -DestinationPath agora-${{ matrix.target }}.zip
+        run: Compress-Archive -Path target/${{ matrix.target }}/release/vespol.exe -DestinationPath vespol-${{ matrix.target }}.zip
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --title "agora ${GITHUB_REF_NAME#v}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" agora-${{ matrix.target }}.* --clobber
+            gh release create "$GITHUB_REF_NAME" --title "vespol ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" vespol-${{ matrix.target }}.* --clobber
 
   formula:
     needs: build
@@ -54,9 +54,9 @@ jobs:
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
           gh release download "$GITHUB_REF_NAME" --pattern '*.tar.gz' --dir dist
           mkdir -p Formula
-          sum() { sha256sum "dist/agora-$1.tar.gz" | cut -d' ' -f1; }
-          cat > Formula/agora.rb <<RUBY
-          class Agora < Formula
+          sum() { sha256sum "dist/vespol-$1.tar.gz" | cut -d' ' -f1; }
+          cat > Formula/vespol.rb <<RUBY
+          class Vespol < Formula
             desc "One board for every AI coding agent you run"
             homepage "https://github.com/${GITHUB_REPOSITORY}"
             version "${version}"
@@ -64,37 +64,37 @@ jobs:
 
             on_macos do
               on_arm do
-                url "${base}/agora-aarch64-apple-darwin.tar.gz"
+                url "${base}/vespol-aarch64-apple-darwin.tar.gz"
                 sha256 "$(sum aarch64-apple-darwin)"
               end
               on_intel do
-                url "${base}/agora-x86_64-apple-darwin.tar.gz"
+                url "${base}/vespol-x86_64-apple-darwin.tar.gz"
                 sha256 "$(sum x86_64-apple-darwin)"
               end
             end
 
             on_linux do
               on_arm do
-                url "${base}/agora-aarch64-unknown-linux-musl.tar.gz"
+                url "${base}/vespol-aarch64-unknown-linux-musl.tar.gz"
                 sha256 "$(sum aarch64-unknown-linux-musl)"
               end
               on_intel do
-                url "${base}/agora-x86_64-unknown-linux-musl.tar.gz"
+                url "${base}/vespol-x86_64-unknown-linux-musl.tar.gz"
                 sha256 "$(sum x86_64-unknown-linux-musl)"
               end
             end
 
             def install
-              bin.install "agora"
+              bin.install "vespol"
             end
 
             test do
-              assert_match version.to_s, shell_output("#{bin}/agora --version")
+              assert_match version.to_s, shell_output("#{bin}/vespol --version")
             end
           end
           RUBY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/agora.rb
+          git add Formula/vespol.rb
           git diff --cached --quiet || git commit -m "Point the Homebrew formula at ${GITHUB_REF_NAME}"
           git push origin main

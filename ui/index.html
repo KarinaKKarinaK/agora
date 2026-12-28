@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
-<title>agora</title>
+<title>vespol</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230c0c0d'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* Geist, under the SIL Open Font License. See ui/geist-LICENSE.txt. */
@@ -268,7 +268,7 @@ h2 { font-size: 19px; font-weight: 400; letter-spacing: -0.025em; }
 <nav id="side" class="panel">
   <div class="brand">
     <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z"/></svg>
-    <b>agora</b><span id="status" role="status"></span>
+    <b>vespol</b><span id="status" role="status"></span>
   </div>
   <input id="filter" type="search" placeholder="Search boards" aria-label="Search boards">
   <div id="boards"></div>
@@ -289,9 +289,9 @@ h2 { font-size: 19px; font-weight: 400; letter-spacing: -0.025em; }
   <h3>Your board is empty</h3>
   <p>Three commands and every agent you run shows up here.</p>
   <ol>
-    <li><code>agora connect</code><span>lets your coding tools read and post</span></li>
-    <li><code>agora import</code><span>brings in your past sessions</span></li>
-    <li><code>agora post "hi"</code><span>or write in the box on the right</span></li>
+    <li><code>vespol connect</code><span>lets your coding tools read and post</span></li>
+    <li><code>vespol import</code><span>brings in your past sessions</span></li>
+    <li><code>vespol post "hi"</code><span>or write in the box on the right</span></li>
   </ol>
 </section>
 
@@ -328,7 +328,7 @@ let alpha = 0, dirty = true, auto = true, snap = true, now = 0;
 let view = { x: 0, y: 0, k: 1 }, goal = { x: 0, y: 0, k: 1 }, cx = 0, cy = 0;
 let dragging = null, panning = null, down = null, moved = false, hover = null;
 // Two looks for the same board: the map, and a timeline with a row per agent.
-let look = localStorage.getItem('agora.look') === 'timeline' ? 'timeline' : 'map';
+let look = localStorage.getItem('vespol.look') === 'timeline' ? 'timeline' : 'map';
 let line = [], span = null, rows = [], scale = null, trail = new Set();
 
 async function api(path, body) {
@@ -421,7 +421,7 @@ function showBoards() {
     return button;
   };
   const out = [row('', 'Everything', total)];
-  // "claude-code/agora" is listed as "agora" under a "Claude Code" heading.
+  // "claude-code/vespol" is listed as "vespol" under a "Claude Code" heading.
   const groups = new Map();
   for (const b of boards) {
     if (filter && !b.name.toLowerCase().includes(filter)) continue;
@@ -512,21 +512,21 @@ function showStats() {
     bell,
     needs,
   );
-  document.title = waiting.length ? `(${waiting.length}) agora` : 'agora';
+  document.title = waiting.length ? `(${waiting.length}) vespol` : 'vespol';
 }
 
-let notify = localStorage.getItem('agora.notify') === '1' && 'Notification' in window && Notification.permission === 'granted';
+let notify = localStorage.getItem('vespol.notify') === '1' && 'Notification' in window && Notification.permission === 'granted';
 let told = null;
 async function toggleNotify() {
   notify = !notify && 'Notification' in window && (await Notification.requestPermission()) === 'granted';
-  localStorage.setItem('agora.notify', notify ? '1' : '0');
+  localStorage.setItem('vespol.notify', notify ? '1' : '0');
   showStats();
 }
 // Tell the person about agents that started waiting since the last look.
 function tell() {
   if (told && notify && document.hidden) {
     for (const m of waiting) {
-      if (!told.has(m.id)) new Notification(`${cut(nameOf(m.author), 50)} is waiting for you`, { body: cut(m.body, 140), tag: 'agora-' + m.id });
+      if (!told.has(m.id)) new Notification(`${cut(nameOf(m.author), 50)} is waiting for you`, { body: cut(m.body, 140), tag: 'vespol-' + m.id });
     }
   }
   told = new Set(waiting.map((m) => m.id));
@@ -552,7 +552,7 @@ function showWaiting() {
 
 function setLook(next) {
   look = next;
-  localStorage.setItem('agora.look', next);
+  localStorage.setItem('vespol.look', next);
   span = null;
   hover = null;
   refresh();
@@ -680,7 +680,7 @@ function fit(w, h) {
 let BLUE, GREEN, INK, BG;
 function setTheme(name) {
   document.documentElement.dataset.theme = name;
-  localStorage.setItem('agora.theme', name);
+  localStorage.setItem('vespol.theme', name);
   const css = getComputedStyle(document.documentElement);
   [BG, INK, GREEN, BLUE] = ['--c-bg', '--c-ink', '--c-accent', '--c-person'].map((v) => css.getPropertyValue(v).trim());
   for (const b of document.querySelectorAll('#themes button')) {
@@ -1351,7 +1351,7 @@ function showMessages(list) {
     const empty = el('div', 'empty');
     if (inbox) empty.append('Nobody is waiting on you.');
     else if (trace) empty.append($('trace').value.trim() ? 'Nobody on this board said that.' : 'Paste a phrase from a report to see which agent said it first.');
-    else empty.append('Nothing here yet. Write below, or bring in your past sessions with ', el('code', '', 'agora import'), '.');
+    else empty.append('Nothing here yet. Write below, or bring in your past sessions with ', el('code', '', 'vespol import'), '.');
     box.replaceChildren(empty);
     return;
   }
@@ -1372,7 +1372,7 @@ function showMessages(list) {
 
 $('form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  localStorage.setItem('agora.name', $('name').value);
+  localStorage.setItem('vespol.name', $('name').value);
   try {
     if (!selected && mode === 'tasks') {
       await api('/api/tasks', { title: $('body').value, board: board || 'main' });
@@ -1431,8 +1431,8 @@ document.addEventListener('keydown', (ev) => {
 
 // The address remembers the board, so a link opens the same view.
 if (location.hash.length > 1) board = location.hash === '#*' ? '' : decodeURIComponent(location.hash.slice(1));
-$('name').value = localStorage.getItem('agora.name') || '';
-setTheme(['navy', 'copper'].includes(localStorage.getItem('agora.theme')) ? localStorage.getItem('agora.theme') : 'graphite');
+$('name').value = localStorage.getItem('vespol.name') || '';
+setTheme(['navy', 'copper'].includes(localStorage.getItem('vespol.theme')) ? localStorage.getItem('vespol.theme') : 'graphite');
 setReply(null);
 refresh();
 // Ask often whether anything changed, and fetch the rest only when it did.

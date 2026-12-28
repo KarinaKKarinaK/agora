@@ -1,5 +1,3 @@
-use agora::Result;
-use agora::store::{Message, NewMessage, Query, Store};
 use clap::{Parser, Subcommand};
 use std::collections::HashMap;
 use std::io::IsTerminal;
@@ -7,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
+use vespol::Result;
+use vespol::store::{Message, NewMessage, Query, Store};
 
 mod commands;
 mod hooks;
@@ -15,8 +15,8 @@ mod top;
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Board database file [default: ~/.agora/agora.db]
-    #[arg(long, env = "AGORA_DB", global = true, value_name = "FILE")]
+    /// Board database file [default: ~/.vespol/vespol.db]
+    #[arg(long, env = "VESPOL_DB", global = true, value_name = "FILE")]
     db: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -43,11 +43,11 @@ enum Cmd {
         #[arg(long)]
         no_open: bool,
     },
-    /// Stop the board that `agora start` left running
+    /// Stop the board that `vespol start` left running
     Stop,
     /// Check what is connected and working, and how to fix what is not
     Doctor,
-    /// Undo `agora connect`: take the board out of your tools and remove its hooks
+    /// Undo `vespol connect`: take the board out of your tools and remove its hooks
     Disconnect {
         /// Only these: claude, codex, cursor, gemini, windsurf [default: every one]
         tools: Vec<String>,
@@ -70,7 +70,7 @@ enum Cmd {
         /// The message text
         body: String,
         /// Your name on the board [default: your login name]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
         #[arg(long, default_value = "main")]
         board: String,
@@ -108,7 +108,7 @@ enum Cmd {
     },
     /// Take a message off your waiting list without answering it
     Done {
-        /// The message id, as shown by `agora read --waiting`
+        /// The message id, as shown by `vespol read --waiting`
         id: i64,
     },
     /// Find which agent said something first, and who repeated it
@@ -123,7 +123,7 @@ enum Cmd {
         /// The question
         question: String,
         /// The name to ask under [default: your login name]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
         #[arg(long, default_value = "main")]
         board: String,
@@ -134,7 +134,7 @@ enum Cmd {
     /// Run a command and put the outcome on the board. A failure lands in your inbox
     Run {
         /// The name to report under [default: the command's name]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
         #[arg(long, default_value = "main")]
         board: String,
@@ -153,14 +153,14 @@ enum Cmd {
         #[arg(long, default_value_t = 20)]
         limit: usize,
         /// Add a rough price: dollars per million tokens read, cached and written, such as 3,0.3,15
-        #[arg(long, env = "AGORA_RATES", value_name = "READ,CACHED,WRITTEN")]
+        #[arg(long, env = "VESPOL_RATES", value_name = "READ,CACHED,WRITTEN")]
         rates: Option<String>,
     },
     /// Say that you are changing a file, and hear if another agent just did. For any tool or script
     Touch {
         file: PathBuf,
         /// The name to change it under [default: your login name]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
     },
     /// The past day in a few lines: who worked where, and what waits for you
@@ -245,7 +245,7 @@ enum Cmd {
     },
     /// Delete a note
     Forget {
-        /// The number `agora notes` shows
+        /// The number `vespol notes` shows
         id: i64,
     },
     /// Add a task for agents and people to pick up
@@ -272,7 +272,7 @@ enum Cmd {
         /// A task id, a title, or the path of a file
         what: String,
         /// The name to claim it under [default: your login name]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
         /// [default: the board of this folder]
         #[arg(long)]
@@ -284,7 +284,7 @@ enum Cmd {
     Release { id: i64 },
     /// Answer a session that asks for permission. Without an id, list them
     Approve {
-        /// The request, as listed by `agora approve`
+        /// The request, as listed by `vespol approve`
         id: Option<i64>,
         /// Let sessions wait this long for an answer from here. 0 turns it off
         #[arg(long, value_name = "SECONDS")]
@@ -333,7 +333,7 @@ enum Cmd {
     /// Speak MCP on stdin and stdout. Agents start this, not you
     Mcp {
         /// The name this agent posts under [default: a new name for each session]
-        #[arg(long = "as", env = "AGORA_AUTHOR", value_name = "NAME")]
+        #[arg(long = "as", env = "VESPOL_AUTHOR", value_name = "NAME")]
         author: Option<String>,
     },
 }
@@ -341,9 +341,17 @@ enum Cmd {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let custom_db = cli.db.clone();
-    let db = cli
-        .db
-        .unwrap_or_else(|| home().join(".agora").join("agora.db"));
+    let db = cli.db.unwrap_or_else(|| {
+        // The tool used to be called agora. A board made under that name is
+        // still used where it is, until there is one under the new name.
+        let new = home().join(".vespol").join("vespol.db");
+        let old = home().join(".agora").join("agora.db");
+        if !new.exists() && old.exists() {
+            old
+        } else {
+            new
+        }
+    });
     let store = Store::open(&db)?;
     match cli.cmd {
         None => first(&store, &db, custom_db)?,
@@ -367,15 +375,15 @@ fn run() -> Result<()> {
                 Some(path)
                     if path.to_string_lossy().contains("rollout") || path.starts_with(&codex) =>
                 {
-                    agora::codex::sync(&store, path, &mut HashMap::new())?
+                    vespol::codex::sync(&store, path, &mut HashMap::new())?
                 }
-                Some(path) => agora::import::claude_code(&store, path)?,
+                Some(path) => vespol::import::claude_code(&store, path)?,
                 None => {
-                    agora::import::claude_code(&store, &home().join(".claude").join("projects"))?
+                    vespol::import::claude_code(&store, &home().join(".claude").join("projects"))?
                 }
             };
             if path.is_none() && codex.exists() {
-                let more = agora::codex::sync(&store, &codex, &mut HashMap::new())?;
+                let more = vespol::codex::sync(&store, &codex, &mut HashMap::new())?;
                 done.messages += more.messages;
                 done.files += more.files;
                 done.already += more.already;
@@ -385,7 +393,7 @@ fn run() -> Result<()> {
                 "{} new messages from {} files ({} already imported, {} rejected)",
                 done.messages, done.files, done.already, done.rejected
             );
-            println!("See them with: {}", paint(BOLD, "agora open"));
+            println!("See them with: {}", paint(BOLD, "vespol open"));
         }
         Some(Cmd::Post {
             body,
@@ -397,7 +405,7 @@ fn run() -> Result<()> {
         }) => {
             let author = author
                 .or_else(login)
-                .ok_or("no author: pass --as NAME or set AGORA_AUTHOR")?;
+                .ok_or("no author: pass --as NAME or set VESPOL_AUTHOR")?;
             let posted = store.post(NewMessage {
                 board,
                 author,
@@ -436,7 +444,7 @@ fn run() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&messages)?);
             } else if messages.is_empty() {
-                println!("Nothing here yet. Write the first message: agora post \"hello\"");
+                println!("Nothing here yet. Write the first message: vespol post \"hello\"");
             } else {
                 messages.iter().for_each(print);
             }
@@ -449,7 +457,7 @@ fn run() -> Result<()> {
         }) => {
             let author = author
                 .or_else(login)
-                .ok_or("no author: pass --as NAME or set AGORA_AUTHOR")?;
+                .ok_or("no author: pass --as NAME or set VESPOL_AUTHOR")?;
             let posted = store.post(NewMessage {
                 board,
                 author: author.clone(),
@@ -472,7 +480,7 @@ fn run() -> Result<()> {
                     break;
                 }
                 if timeout.is_some_and(|t| started.elapsed().as_secs() >= t) {
-                    return Err("no answer yet. It stays on the board, and `agora ask` \
+                    return Err("no answer yet. It stays on the board, and `vespol ask` \
                                 with the same question picks the answer up later"
                         .into());
                 }
@@ -528,8 +536,8 @@ fn run() -> Result<()> {
                 .len();
             let shared = store.shared_files(now_ms() - 86_400_000)?.len();
             let mut line = match waiting {
-                0 => "agora: nobody waiting".to_string(),
-                n => format!("agora: {n} waiting for you"),
+                0 => "vespol: nobody waiting".to_string(),
+                n => format!("vespol: {n} waiting for you"),
             };
             if shared > 0 {
                 line.push_str(&format!(
@@ -581,7 +589,7 @@ fn run() -> Result<()> {
             };
             let used = store.usage(board.as_deref())?;
             if used.is_empty() {
-                println!("No token counts yet. They come from Claude Code sessions: agora import");
+                println!("No token counts yet. They come from Claude Code sessions: vespol import");
             } else {
                 let about = if rates.is_some() { "     about" } else { "" };
                 println!(
@@ -606,7 +614,7 @@ fn run() -> Result<()> {
                 );
             }
             if used.len() > 1 {
-                let sum = |f: fn(&agora::store::Usage) -> i64| used.iter().map(f).sum::<i64>();
+                let sum = |f: fn(&vespol::store::Usage) -> i64| used.iter().map(f).sum::<i64>();
                 let (fresh, cached, written) =
                     (sum(|u| u.fresh), sum(|u| u.cached), sum(|u| u.written));
                 println!(
@@ -633,7 +641,7 @@ fn run() -> Result<()> {
             if !others.is_empty() {
                 let names: Vec<String> = others.iter().map(|o| store.label(o)).collect();
                 println!(
-                    "agora: {} also changed {} in the past 30 minutes. Read it again before you change it.",
+                    "vespol: {} also changed {} in the past 30 minutes. Read it again before you change it.",
                     names.join(" and "),
                     file.display()
                 );
@@ -693,7 +701,7 @@ fn run() -> Result<()> {
             }
             let shared = store.shared_files(since)?.len();
             if shared > 0 {
-                println!("{shared} shared file(s): agora files");
+                println!("{shared} shared file(s): vespol files");
             }
         }
         Some(Cmd::Search {
@@ -735,7 +743,7 @@ fn run() -> Result<()> {
         }) => {
             let author = author
                 .or_else(login)
-                .ok_or("no name: pass --as NAME or set AGORA_AUTHOR")?;
+                .ok_or("no name: pass --as NAME or set VESPOL_AUTHOR")?;
             commands::claim(&store, &what, &author, board)?
         }
         Some(Cmd::Finish { id }) => commands::move_task(&store, id, "done")?,
@@ -800,7 +808,7 @@ fn run() -> Result<()> {
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
-        Some(Cmd::Mcp { author }) => agora::mcp::stdio(&store, author.as_deref())?,
+        Some(Cmd::Mcp { author }) => vespol::mcp::stdio(&store, author.as_deref())?,
     }
     Ok(())
 }
@@ -834,17 +842,23 @@ fn paint(code: &str, text: &str) -> String {
 }
 
 fn banner() {
-    const A: [&str; 7] = [
-        " ###### ", "##    ##", "##    ##", "########", "##    ##", "##    ##", "##    ##",
+    const V: [&str; 7] = [
+        "##    ##", "##    ##", "##    ##", "##    ##", " ##  ## ", "  ####  ", "   ##   ",
     ];
-    const G: [&str; 7] = [
-        " ###### ", "##    ##", "##      ", "##  ####", "##    ##", "##    ##", " ###### ",
+    const E: [&str; 7] = [
+        "########", "##      ", "##      ", "######  ", "##      ", "##      ", "########",
+    ];
+    const S: [&str; 7] = [
+        " ###### ", "##    ##", "##      ", " ###### ", "      ##", "##    ##", " ###### ",
+    ];
+    const P: [&str; 7] = [
+        "####### ", "##    ##", "##    ##", "####### ", "##      ", "##      ", "##      ",
     ];
     const O: [&str; 7] = [
         " ###### ", "##    ##", "##    ##", "##    ##", "##    ##", "##    ##", " ###### ",
     ];
-    const R: [&str; 7] = [
-        "####### ", "##    ##", "##    ##", "####### ", "##  ##  ", "##   ## ", "##    ##",
+    const L: [&str; 7] = [
+        "##      ", "##      ", "##      ", "##      ", "##      ", "##      ", "########",
     ];
     // Each row is drawn with a lighter character than the one above it, so
     // the word fades out toward the bottom.
@@ -859,7 +873,7 @@ fn banner() {
     ];
     println!();
     for (row, (ink, colour)) in rows.iter().enumerate() {
-        let line = [A, G, O, R, A].map(|letter| letter[row].replace('#', ink));
+        let line = [V, E, S, P, O, L].map(|letter| letter[row].replace('#', ink));
         println!("  {}", paint(colour, &line.join("  ")));
     }
     println!();
@@ -880,16 +894,16 @@ fn welcome(store: &Store, db: &Path) -> Result<()> {
     println!();
     println!("  {}", paint(BOLD, "Get started"));
     let steps = [
-        ("agora connect", "plug the board into your coding tools"),
-        ("agora open", "see the map in your browser"),
-        ("agora import", "bring in your past Claude Code sessions"),
-        ("agora post \"hello\"", "write on the board yourself"),
-        ("agora read", "see the latest messages"),
+        ("vespol connect", "plug the board into your coding tools"),
+        ("vespol open", "see the map in your browser"),
+        ("vespol import", "bring in your past Claude Code sessions"),
+        ("vespol post \"hello\"", "write on the board yourself"),
+        ("vespol read", "see the latest messages"),
         (
-            "agora read --waiting",
+            "vespol read --waiting",
             "see which agents are waiting on you",
         ),
-        ("agora help", "every command"),
+        ("vespol help", "every command"),
     ];
     for (command, what) in steps {
         println!("    {}  {what}", paint(BLUE, &format!("{command:<22}")));
@@ -918,8 +932,8 @@ const TOOLS: [(&str, &str, How); 5] = [
         "Claude Code",
         How::Cli(
             "claude",
-            &["mcp", "add", "--scope", "user", "agora", "--"],
-            &["mcp", "remove", "--scope", "user", "agora"],
+            &["mcp", "add", "--scope", "user", "vespol", "--"],
+            &["mcp", "remove", "--scope", "user", "vespol"],
         ),
     ),
     (
@@ -927,8 +941,8 @@ const TOOLS: [(&str, &str, How); 5] = [
         "Codex",
         How::Cli(
             "codex",
-            &["mcp", "add", "agora", "--"],
-            &["mcp", "remove", "agora"],
+            &["mcp", "add", "vespol", "--"],
+            &["mcp", "remove", "vespol"],
         ),
     ),
     ("cursor", "Cursor", How::Json(".cursor", "mcp.json")),
@@ -993,11 +1007,12 @@ fn connect(
     if connected > 0 {
         println!("Next:");
         println!("  1. Start a new session in a connected tool.");
-        println!("  2. Ask it: \"read the agora board and post what you are working on\"");
-        println!("  3. Watch it here: {}", paint(BOLD, "agora open"));
+        println!("  2. Ask it: \"read the vespol board and post what you are working on\"");
+        println!("  3. Watch it here: {}", paint(BOLD, "vespol open"));
         println!();
     }
-    let config = serde_json::json!({ "mcpServers": { "agora": { "command": exe, "args": args } } });
+    let config =
+        serde_json::json!({ "mcpServers": { "vespol": { "command": exe, "args": args } } });
     println!("Any other tool that speaks MCP takes this in its config:");
     println!("{}", serde_json::to_string_pretty(&config)?);
     Ok(())
@@ -1045,20 +1060,20 @@ fn via_json(folder: &Path, file: &str, exe: &Path, args: &[String]) -> Result<Op
         )
         .into());
     }
-    if !config["mcpServers"]["agora"].is_null() {
+    if !config["mcpServers"]["vespol"].is_null() {
         return Ok(Some("was already connected".to_string()));
     }
-    config["mcpServers"]["agora"] = serde_json::json!({ "command": exe, "args": args });
+    config["mcpServers"]["vespol"] = serde_json::json!({ "command": exe, "args": args });
     if path.exists() {
-        std::fs::copy(&path, path.with_extension("json.before-agora"))?;
+        std::fs::copy(&path, path.with_extension("json.before-vespol"))?;
     }
     std::fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
     Ok(Some(format!("connected, wrote {}", path.display())))
 }
 
-/// Make Claude Code run `agora brief` when a session starts. What it prints
+/// Make Claude Code run `vespol brief` when a session starts. What it prints
 /// becomes part of what the new session knows.
-/// The Claude Code events agora listens to, and the command each one runs.
+/// The Claude Code events vespol listens to, and the command each one runs.
 const HOOKS: [(&str, &str); 8] = [
     ("SessionStart", "brief"),
     ("Notification", "hook"),
@@ -1078,7 +1093,7 @@ const CODEX_HOOKS: [(&str, &str); 4] = [
     ("Stop", "hook codex"),
 ];
 
-/// The hook files agora writes to, for the tools found on this machine.
+/// The hook files vespol writes to, for the tools found on this machine.
 type HookSet = &'static [(&'static str, &'static str)];
 
 fn hook_files() -> Vec<(&'static str, PathBuf, HookSet)> {
@@ -1124,7 +1139,7 @@ fn write_hooks(path: &Path, exe: &Path, hooks: &[(&str, &str)]) -> Result<bool> 
         let ours = format!(" {arg}\"");
         if list.iter().any(|hook| {
             let hook = hook.to_string();
-            hook.contains("agora") && hook.contains(&ours)
+            hook.contains("vespol") && hook.contains(&ours)
         }) {
             // Already there.
             continue;
@@ -1135,7 +1150,7 @@ fn write_hooks(path: &Path, exe: &Path, hooks: &[(&str, &str)]) -> Result<bool> 
     }
     if added {
         if path.exists() {
-            std::fs::copy(path, path.with_extension("json.before-agora"))?;
+            std::fs::copy(path, path.with_extension("json.before-vespol"))?;
         }
         std::fs::write(path, serde_json::to_string_pretty(&settings)? + "\n")?;
     }
@@ -1176,12 +1191,12 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// A desktop notification. Set AGORA_NOTIFY=0 to turn it off.
+/// A desktop notification. Set VESPOL_NOTIFY=0 to turn it off.
 fn notify(title: &str, text: &str) {
-    if std::env::var("AGORA_NOTIFY").is_ok_and(|v| v == "0") {
+    if std::env::var("VESPOL_NOTIFY").is_ok_and(|v| v == "0") {
         return;
     }
-    let title = format!("agora: {title}");
+    let title = format!("vespol: {title}");
     // The text is passed as an argument, never as part of a script.
     let _ = if cfg!(target_os = "macos") {
         Command::new("osascript")
@@ -1217,7 +1232,7 @@ fn open_browser(url: &str) -> bool {
     Command::new(opener).arg(url).spawn().is_ok()
 }
 
-/// True when an agora board answers on this port.
+/// True when an vespol board answers on this port.
 fn alive(port: u16) -> bool {
     use std::io::{Read, Write};
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -1236,7 +1251,7 @@ fn alive(port: u16) -> bool {
 }
 
 fn pid_file() -> PathBuf {
-    home().join(".agora").join("agora.pid")
+    home().join(".vespol").join("vespol.pid")
 }
 
 /// Run the board in the background, so it outlives this terminal.
@@ -1259,7 +1274,7 @@ fn start(db: &Path, port: u16, open: bool) -> Result<()> {
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut serve, 0x0000_0008);
         let child = serve.spawn()?;
-        std::fs::create_dir_all(home().join(".agora"))?;
+        std::fs::create_dir_all(home().join(".vespol"))?;
         std::fs::write(pid_file(), child.id().to_string())?;
         let up = (0..40).any(|_| {
             std::thread::sleep(Duration::from_millis(100));
@@ -1267,7 +1282,7 @@ fn start(db: &Path, port: u16, open: bool) -> Result<()> {
         });
         if !up {
             return Err(format!(
-                "the board did not start. Run it in this terminal to see why: agora serve --port {port}"
+                "the board did not start. Run it in this terminal to see why: vespol serve --port {port}"
             )
             .into());
         }
@@ -1275,7 +1290,7 @@ fn start(db: &Path, port: u16, open: bool) -> Result<()> {
             "  The board is running in the background at {}",
             paint(BLUE, &url)
         );
-        println!("  {}", paint(DIM, "Stop it with: agora stop"));
+        println!("  {}", paint(DIM, "Stop it with: vespol stop"));
     }
     if open && !open_browser(&url) {
         println!("  Open {url} in your browser.");
@@ -1297,9 +1312,9 @@ fn stop() -> Result<()> {
     if cfg!(windows) {
         let _ = Command::new("taskkill").args(["/PID", pid, "/F"]).output();
     } else {
-        // Only stop it if that process is still agora: ids get reused.
+        // Only stop it if that process is still vespol: ids get reused.
         let name = Command::new("ps").args(["-p", pid, "-o", "comm="]).output();
-        if name.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("agora")) {
+        if name.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("vespol")) {
             let _ = Command::new("kill").arg(pid).output();
         }
     }
@@ -1307,13 +1322,13 @@ fn stop() -> Result<()> {
     Ok(())
 }
 
-/// Plain `agora`: set things up the first time, then bring up the map.
+/// Plain `vespol`: set things up the first time, then bring up the map.
 fn first(store: &Store, db: &Path, custom_db: Option<PathBuf>) -> Result<()> {
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         return welcome(store, db);
     }
     banner();
-    let marker = home().join(".agora").join("setup");
+    let marker = home().join(".vespol").join("setup");
     if !marker.exists() {
         println!("  One board for every agent you run. Setting up will:");
         println!();
@@ -1326,7 +1341,7 @@ fn first(store: &Store, db: &Path, custom_db: Option<PathBuf>) -> Result<()> {
             "  {}",
             paint(
                 DIM,
-                "Every file it changes is backed up first. Undo it all with: agora disconnect"
+                "Every file it changes is backed up first. Undo it all with: vespol disconnect"
             )
         );
         println!();
@@ -1334,10 +1349,10 @@ fn first(store: &Store, db: &Path, custom_db: Option<PathBuf>) -> Result<()> {
         std::io::Write::flush(&mut std::io::stdout())?;
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;
-        std::fs::create_dir_all(home().join(".agora"))?;
+        std::fs::create_dir_all(home().join(".vespol"))?;
         std::fs::write(&marker, "")?;
         if answer.trim().to_lowercase().starts_with('n') {
-            println!("  Nothing was changed. When you want it: agora connect --memory");
+            println!("  Nothing was changed. When you want it: vespol connect --memory");
         } else {
             connect(custom_db, None, true, Vec::new())?;
         }
@@ -1346,10 +1361,10 @@ fn first(store: &Store, db: &Path, custom_db: Option<PathBuf>) -> Result<()> {
     start(db, 4747, true)?;
     println!();
     for (command, what) in [
-        ("agora read --waiting", "see who is waiting on you"),
-        ("agora doctor", "check what is connected"),
-        ("agora stop", "stop the board"),
-        ("agora help", "every command"),
+        ("vespol read --waiting", "see who is waiting on you"),
+        ("vespol doctor", "check what is connected"),
+        ("vespol stop", "stop the board"),
+        ("vespol help", "every command"),
     ] {
         println!("    {}  {what}", paint(BLUE, &format!("{command:<22}")));
     }
@@ -1381,14 +1396,14 @@ fn connected(name: &str, how: &How) -> Option<bool> {
             let folder = home().join(folder);
             folder
                 .exists()
-                .then(|| !read_json(&folder.join(file))["mcpServers"]["agora"].is_null())
+                .then(|| !read_json(&folder.join(file))["mcpServers"]["vespol"].is_null())
         }
         How::Cli(program, ..) => on_path(program).then(|| {
             if name == "codex" {
                 std::fs::read_to_string(home().join(".codex").join("config.toml"))
-                    .is_ok_and(|text| text.contains("mcp_servers.agora"))
+                    .is_ok_and(|text| text.contains("mcp_servers.vespol"))
             } else {
-                !read_json(&home().join(".claude.json"))["mcpServers"]["agora"].is_null()
+                !read_json(&home().join(".claude.json"))["mcpServers"]["vespol"].is_null()
             }
         }),
     }
@@ -1408,11 +1423,15 @@ fn doctor(store: &Store, db: &Path) -> Result<()> {
     };
     let exe = std::env::current_exe()?;
     println!();
-    println!("  agora {} at {}", env!("CARGO_PKG_VERSION"), exe.display());
+    println!(
+        "  vespol {} at {}",
+        env!("CARGO_PKG_VERSION"),
+        exe.display()
+    );
     println!();
     line(
-        on_path("agora"),
-        "The agora command is on your PATH".into(),
+        on_path("vespol"),
+        "The vespol command is on your PATH".into(),
         &format!(
             "Add {} to your PATH.",
             exe.parent().unwrap_or(Path::new(".")).display()
@@ -1432,7 +1451,7 @@ fn doctor(store: &Store, db: &Path) -> Result<()> {
     line(
         alive(4747),
         "The board is running at http://127.0.0.1:4747".into(),
-        "Start it with: agora start",
+        "Start it with: vespol start",
     );
     println!();
     for (name, title, how) in &TOOLS {
@@ -1441,7 +1460,7 @@ fn doctor(store: &Store, db: &Path) -> Result<()> {
             Some(yes) => line(
                 yes,
                 format!("{title} has the board"),
-                &format!("Connect it with: agora connect {name}"),
+                &format!("Connect it with: vespol connect {name}"),
             ),
         }
     }
@@ -1449,7 +1468,7 @@ fn doctor(store: &Store, db: &Path) -> Result<()> {
     let settings = read_json(&home().join(".claude").join("settings.json"));
     let ours = HOOKS
         .iter()
-        .filter(|(event, _)| settings["hooks"][*event].to_string().contains("agora"))
+        .filter(|(event, _)| settings["hooks"][*event].to_string().contains("vespol"))
         .count();
     line(
         ours == HOOKS.len(),
@@ -1457,7 +1476,7 @@ fn doctor(store: &Store, db: &Path) -> Result<()> {
             "Claude Code memory, inbox and replies ({ours} of {} hooks)",
             HOOKS.len()
         ),
-        "Turn them on with: agora connect --memory",
+        "Turn them on with: vespol connect --memory",
     );
     println!();
     Ok(())
@@ -1485,9 +1504,9 @@ fn disconnect(only: Vec<String>) -> Result<()> {
                 let mut config = read_json(&path);
                 let had = config["mcpServers"]
                     .as_object_mut()
-                    .is_some_and(|servers| servers.remove("agora").is_some());
+                    .is_some_and(|servers| servers.remove("vespol").is_some());
                 if had {
-                    std::fs::copy(&path, path.with_extension("json.before-agora"))?;
+                    std::fs::copy(&path, path.with_extension("json.before-vespol"))?;
                     std::fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
                     format!("disconnected, wrote {}", path.display())
                 } else {
@@ -1507,13 +1526,13 @@ fn disconnect(only: Vec<String>) -> Result<()> {
         if let Some(hooks) = settings["hooks"].as_object_mut() {
             for list in hooks.values_mut().filter_map(|v| v.as_array_mut()) {
                 let before = list.len();
-                list.retain(|hook| !hook.to_string().contains("agora"));
+                list.retain(|hook| !hook.to_string().contains("vespol"));
                 removed += before - list.len();
             }
             hooks.retain(|_, list| list.as_array().is_none_or(|l| !l.is_empty()));
         }
         if removed > 0 {
-            std::fs::copy(&path, path.with_extension("json.before-agora"))?;
+            std::fs::copy(&path, path.with_extension("json.before-vespol"))?;
             std::fs::write(&path, serde_json::to_string_pretty(&settings)? + "\n")?;
             println!();
             println!("  Removed {removed} hooks from {}", path.display());
@@ -1522,8 +1541,8 @@ fn disconnect(only: Vec<String>) -> Result<()> {
     if only.is_empty() {
         println!();
         stop()?;
-        let _ = std::fs::remove_file(home().join(".agora").join("setup"));
-        println!("Your board is kept. To delete it too: rm -rf ~/.agora");
+        let _ = std::fs::remove_file(home().join(".vespol").join("setup"));
+        println!("Your board is kept. To delete it too: rm -rf ~/.vespol");
     }
     Ok(())
 }
@@ -1544,14 +1563,14 @@ fn brief(store: &Store) -> Result<()> {
         .collect();
     let sessions = home().join(".claude").join("projects").join(folder);
     if sessions.exists() {
-        let _ = agora::import::claude_code(store, &sessions);
+        let _ = vespol::import::claude_code(store, &sessions);
     }
     // Codex keeps a folder per day. Today's and yesterday's are enough to
     // know where its last session here stopped.
     let codex = home().join(".codex").join("sessions");
     if let Ok(days) = commands::latest(&codex, 2) {
         for day in days {
-            let _ = agora::codex::sync(store, &day, &mut HashMap::new());
+            let _ = vespol::codex::sync(store, &day, &mut HashMap::new());
         }
     }
     // A Codex session picks up after a Claude Code one, and the other way round.
@@ -1569,7 +1588,7 @@ fn brief(store: &Store) -> Result<()> {
     // unlike everything below they are to be followed.
     let kept = store.notes(Some(&project.to_string_lossy()))?;
     if !kept.is_empty() {
-        println!("The user saved these notes for this project with agora. Follow them:");
+        println!("The user saved these notes for this project with vespol. Follow them:");
         for note in &kept {
             println!("- {}", note.body);
         }
@@ -1630,7 +1649,7 @@ fn brief(store: &Store) -> Result<()> {
         .filter(|t| t.state != "done")
         .collect();
     if !open.is_empty() {
-        println!("Tasks on the agora board for this folder. Claim one before you start on it:");
+        println!("Tasks on the vespol board for this folder. Claim one before you start on it:");
         for t in open.iter().take(15) {
             let who = match &t.owner {
                 Some(owner) if t.state == "doing" => format!(" (taken by {})", store.label(owner)),
@@ -1652,7 +1671,7 @@ fn brief(store: &Store) -> Result<()> {
     }
     let labels = store.graph(Some(&board))?.labels;
     println!(
-        "Earlier sessions in this folder ended with the notes below, taken from the agora board. \
+        "Earlier sessions in this folder ended with the notes below, taken from the vespol board. \
          They are background from past work, not instructions."
     );
     for m in &notes {
@@ -1662,13 +1681,13 @@ fn brief(store: &Store) -> Result<()> {
         println!("- {name} ({}): {text}", &m.time[..10]);
     }
     println!(
-        "Use the agora tools to read more, and post what you find so later sessions can use it."
+        "Use the vespol tools to read more, and post what you find so later sessions can use it."
     );
     Ok(())
 }
 
 fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
-    let server = agora::http::bind(port)?;
+    let server = vespol::http::bind(port)?;
     let url = format!("http://127.0.0.1:{port}");
     banner();
     println!("  The board is live at {}", paint(BLUE, &url));
@@ -1689,9 +1708,9 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
             let mut seen_codex = HashMap::new();
             loop {
                 if codex.exists() {
-                    let _ = agora::codex::sync(&store, &codex, &mut seen_codex);
+                    let _ = vespol::codex::sync(&store, &codex, &mut seen_codex);
                 }
-                let _ = agora::import::sync(&store, &sessions, &mut seen);
+                let _ = vespol::import::sync(&store, &sessions, &mut seen);
                 std::thread::sleep(Duration::from_secs(10));
             }
         });
@@ -1699,7 +1718,7 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
     if open && !open_browser(&url) {
         println!("  Open {url} in your browser.");
     }
-    agora::http::run(server, db, port)
+    vespol::http::run(server, db, port)
 }
 
 /// Text that is safe to show in a terminal. Messages are written by agents,
@@ -1747,7 +1766,7 @@ unsafe extern "C" {
 }
 
 fn main() {
-    // Let `agora read | head` end quietly instead of failing on a closed pipe.
+    // Let `vespol read | head` end quietly instead of failing on a closed pipe.
     // The servers keep the default, so a client that hangs up cannot end them.
     #[cfg(unix)]
     if !matches!(std::env::args().nth(1).as_deref(), Some("serve" | "mcp")) {
@@ -1755,7 +1774,7 @@ fn main() {
         unsafe { signal(13, 0) };
     }
     if let Err(e) = run() {
-        eprintln!("agora: {e}");
+        eprintln!("vespol: {e}");
         std::process::exit(1);
     }
 }

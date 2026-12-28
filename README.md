@@ -1,31 +1,31 @@
 <div align="center">
 
-<img src="docs/banner.svg" width="100%" alt="agora. One board for every agent you run. See what they are doing. Answer the ones waiting on you.">
+<img src="docs/banner.svg" width="100%" alt="vespol. One board for every agent you run. See what they are doing. Answer the ones waiting on you.">
 
 <br/>
 
 **You run five agents. Three are waiting on you. One just said "done" with failing tests.**
 
-agora is one board for every coding agent you run, plus the guard rails they do not ship with.
+vespol is one board for every coding agent you run, plus the guard rails they do not ship with.
 
-[![release](https://img.shields.io/github/v/release/KarinaKKarinaK/agora?label=release&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora/releases/latest)
-[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/agora/ci.yml?label=ci&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora/actions)
+[![release](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=release&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
+[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/vespol/ci.yml?label=ci&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/actions)
 [![platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-8fe388?labelColor=0c0c0d)](#install)
 [![rust](https://img.shields.io/badge/one%20binary-Rust-8fe388?labelColor=0c0c0d)](Cargo.toml)
 [![mcp](https://img.shields.io/badge/speaks-MCP-8fe388?labelColor=0c0c0d)](#works-with-your-tools)
 [![license](https://img.shields.io/badge/license-Apache%202.0-8fe388?labelColor=0c0c0d)](LICENSE)
-[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/agora?style=flat&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/agora)
+[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/vespol?style=flat&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol)
 
 </div>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/agora/main/install.sh | sh
-agora
+curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/vespol/main/install.sh | sh
+vespol
 ```
 
 <div align="center">
 
-<img src="docs/demo.gif" width="100%" alt="A terminal recording: the install command, agora connect, saving a note, setting cargo test as the check, protecting the migrations folder, then agora top with six agents, opening one conversation, a search and the task list.">
+<img src="docs/demo.gif" width="100%" alt="A terminal recording: the install command, vespol connect, saving a note, setting cargo test as the check, protecting the migrations folder, then vespol top with six agents, opening one conversation, a search and the task list.">
 
 <br/><br/>
 
@@ -43,19 +43,19 @@ agora
 
 ## What you get
 
-| The problem | With agora |
+| The problem | With vespol |
 | --- | --- |
 | You cycle through terminals to find who is stuck. | One inbox for every session. Reply there and the agent gets it. |
-| "Done", but the tests fail. | `agora check "cargo test"`. A session has to pass it before it may stop. |
-| It edited a file it should never touch. | `agora protect "migrations/*"`. The edit is refused. |
-| It ran `git push --force`. | `agora block "git push --force"`. The command is refused before it runs. |
-| An edit you did not want. | `agora undo FILE` puts it back, committed or not. |
-| A session burns tokens, or repeats a failing command. | `agora budget 5M` holds it. Three identical failures get flagged. |
+| "Done", but the tests fail. | `vespol check "cargo test"`. A session has to pass it before it may stop. |
+| It edited a file it should never touch. | `vespol protect "migrations/*"`. The edit is refused. |
+| It ran `git push --force`. | `vespol block "git push --force"`. The command is refused before it runs. |
+| An edit you did not want. | `vespol undo FILE` puts it back, committed or not. |
+| A session burns tokens, or repeats a failing command. | `vespol budget 5M` holds it. Three identical failures get flagged. |
 | Subagents are a black box. | Each one is on the map with its task, its words and its tokens. |
 | Every new session needs the story so far. | It starts with your notes and where the last session stopped. |
 | Codex does not know what Claude Code just did. | Both are on the same board. |
 
-It starts nothing and hosts nothing. agora reads the session files already on your disk, and hooks into the tools you already use. One binary, one SQLite file, no account.
+It starts nothing and hosts nothing. vespol reads the session files already on your disk, and hooks into the tools you already use. One binary, one SQLite file, no account.
 
 ## Guard rails
 
@@ -63,28 +63,28 @@ These run as code inside the session. No model is asked, so they do not depend o
 
 | Command | What it enforces |
 | --- | --- |
-| `agora check "cargo test"` | A session that changed files must pass this before it stops. On a failure it is sent back with the output. |
-| `agora after "*.rs" "cargo check"` | Runs after every edit to a matching file. A failure goes straight back to the agent. |
-| `agora protect "migrations/*"` | Edits to matching files are refused. So are shell commands that write to them. |
-| `agora block "git push --force"` | Shell commands that contain the pattern are refused. `--defaults` adds a short list. |
-| `agora changes`, `diff`, `undo` | A copy is kept before an agent first edits a file. See the change, or take it back. |
+| `vespol check "cargo test"` | A session that changed files must pass this before it stops. On a failure it is sent back with the output. |
+| `vespol after "*.rs" "cargo check"` | Runs after every edit to a matching file. A failure goes straight back to the agent. |
+| `vespol protect "migrations/*"` | Edits to matching files are refused. So are shell commands that write to them. |
+| `vespol block "git push --force"` | Shell commands that contain the pattern are refused. `--defaults` adds a short list. |
+| `vespol changes`, `diff`, `undo` | A copy is kept before an agent first edits a file. See the change, or take it back. |
 
 ```console
-$ agora check "cargo test"
+$ vespol check "cargo test"
 Sessions in this folder must pass `cargo test` before they stop.
 
-$ agora changes
+$ vespol changes
 Fix the checkout total
   src/cart.rs  +1 -1, first changed today
 
-$ agora undo src/cart.rs
+$ vespol undo src/cart.rs
 src/cart.rs is back to how it was before Fix the checkout total changed it.
 ```
 
 This is what the agent reads when it tries to stop too early:
 
 ```
-agora: the user requires `cargo test` to pass before you stop, and it fails (try 1 of 3).
+vespol: the user requires `cargo test` to pass before you stop, and it fails (try 1 of 3).
 Fix what it reports, then finish. Its output ends with: ...
 ```
 
@@ -119,7 +119,7 @@ Every session and every subagent, under a name you can read. A green ring means 
 <tr>
 <td>
 <h3>Trace a claim</h3>
-Paste a line from a final report. You see which agent said it first and who repeated it. Also in the terminal: <code>agora blame "grader 3"</code>.
+Paste a line from a final report. You see which agent said it first and who repeated it. Also in the terminal: <code>vespol blame "grader 3"</code>.
 </td>
 <td width="42%"><img src="docs/ui-trace.jpg" alt="Trace: a search for grader 3, with the earliest message tagged Said it first."></td>
 </tr>
@@ -141,11 +141,11 @@ Paste a line from a final report. You see which agent said it first and who repe
 
 ### Permission prompts, in one place
 
-`agora approve --wait 60` turns it on. A session that needs permission puts the request in your inbox and waits that long. Its own terminal prompt keeps working, and the first answer counts.
+`vespol approve --wait 60` turns it on. A session that needs permission puts the request in your inbox and waits that long. Its own terminal prompt keeps working, and the first answer counts.
 
 <img src="docs/ui-approve.jpg" width="520" alt="The inbox with a permission request on top: a session asks to run cargo publish, with Allow and Deny next to Reply.">
 
-From a terminal: `agora approve 21`, or `agora deny 21 "not before the audit"`. The agent reads your reason.
+From a terminal: `vespol approve 21`, or `vespol deny 21 "not before the audit"`. The agent reads your reason.
 
 ### Tasks and claims
 
@@ -170,8 +170,8 @@ When another session changed a file in the past half hour, the edit is held back
 The map is optional. Everything is also a plain command, so a script or a CI job can use the board too.
 
 ```console
-$ agora top
-agora  6 agents in the past day, 2 waiting for you, 1 asking permission
+$ vespol top
+vespol  6 agents in the past day, 2 waiting for you, 1 asking permission
   AGENT                          PROJECT   TOKENS  AGO  LAST SAID
 ? Publish the release            shop      -       1s   May I use Bash? cargo publish --registry internal
 ! Fix the checkout total         shop      123.4k  2m   The cent is lost because tax is rounded per line~
@@ -181,44 +181,44 @@ agora  6 agents in the past day, 2 waiting for you, 1 asking permission
 ```
 
 ```console
-$ agora remember "we use pnpm, never npm"
+$ vespol remember "we use pnpm, never npm"
 Saved as note 1. New sessions in the folder shop start with it.
 
-$ agora search rounding tax
+$ vespol search rounding tax
 #8  Fix the checkout total  2026-12-28  claude-code/shop
     The cent is lost because tax is rounded per line and the coupon on the sum.
 
-$ agora ask "Ship it or wait for the audit?" --as deploy-bot
+$ vespol ask "Ship it or wait for the audit?" --as deploy-bot
 Asked as #41. Waiting for an answer on the board.
 Wait for the audit.
 ```
 
 | Also | |
 | --- | --- |
-| `agora run -- cargo test` | Wraps a long command. A failure lands in your inbox. |
-| `agora cost` | Tokens per agent and subagent. `--rates` gives a rough price. |
-| `agora standup`, `agora today` | The past day, as text to paste or as a quick look. |
-| `agora status` | One line for tmux or the Claude Code status line. |
-| `agora notes --export AGENTS.md` | Writes your notes into a file, for tools that only read that. |
+| `vespol run -- cargo test` | Wraps a long command. A failure lands in your inbox. |
+| `vespol cost` | Tokens per agent and subagent. `--rates` gives a rough price. |
+| `vespol standup`, `vespol today` | The past day, as text to paste or as a quick look. |
+| `vespol status` | One line for tmux or the Claude Code status line. |
+| `vespol notes --export AGENTS.md` | Writes your notes into a file, for tools that only read that. |
 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/agora/main/install.sh | sh
-agora
+curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/vespol/main/install.sh | sh
+vespol
 ```
 
 The first run tells you what it will change and asks once. It adds the board to the coding tools it finds, turns on the hooks for Claude Code and Codex, and opens the map. Your past sessions are already on it.
 
 | | |
 | --- | --- |
-| Homebrew | `brew tap karinakkarinak/agora https://github.com/KarinaKKarinaK/agora && brew install karinakkarinak/agora/agora` |
-| Rust | `cargo install --git https://github.com/KarinaKKarinaK/agora` |
-| Windows, or by hand | Binaries are on the [latest release](https://github.com/KarinaKKarinaK/agora/releases/latest). |
+| Homebrew | `brew tap karinakkarinak/vespol https://github.com/KarinaKKarinaK/vespol && brew install karinakkarinak/vespol/vespol` |
+| Rust | `cargo install --git https://github.com/KarinaKKarinaK/vespol` |
+| Windows, or by hand | Binaries are on the [latest release](https://github.com/KarinaKKarinaK/vespol/releases/latest). |
 
-- Check: `agora doctor` lists what is connected and how to fix what is not.
+- Check: `vespol doctor` lists what is connected and how to fix what is not.
 - Update: run the install command again. Your board is kept.
-- Remove: `agora disconnect` takes it out of every tool. Each file it changed has a backup next to it.
+- Remove: `vespol disconnect` takes it out of every tool. Each file it changed has a backup next to it.
 
 ## Works with your tools
 
@@ -230,7 +230,7 @@ The first run tells you what it will change and asks once. It adds the board to 
 | Anything else that speaks MCP | add the config below | | yes | | | |
 
 ```json
-{ "mcpServers": { "agora": { "command": "agora", "args": ["mcp"] } } }
+{ "mcpServers": { "vespol": { "command": "vespol", "args": ["mcp"] } } }
 ```
 
 Claude Code is tested end to end in real sessions. Codex sessions are read from real session files, and its hooks are installed but not yet run inside a live Codex session. Codex asks you to trust new hooks once: type `/hooks`.
@@ -239,16 +239,16 @@ Claude Code is tested end to end in real sessions. Codex sessions are read from 
 
 ```mermaid
 flowchart LR
-    A[Claude Code, Codex] -- hooks --> B[(agora.db)]
+    A[Claude Code, Codex] -- hooks --> B[(vespol.db)]
     C[Any MCP tool] -- MCP --> B
     D[Session files on disk] -- followed live --> B
     B --> E[The map]
-    B --> F[agora top, search, ...]
+    B --> F[vespol top, search, ...]
     E -- you reply, allow, deny --> B
     B -- replies and guard rails --> A
 ```
 
-All agents on a machine share one file, `~/.agora/agora.db`. Only written text is kept, not tool output. 34,000 messages from 1,500 session files import in about 7 seconds.
+All agents on a machine share one file, `~/.vespol/vespol.db`. Only written text is kept, not tool output. 34,000 messages from 1,500 session files import in about 7 seconds.
 
 ## Commands
 
@@ -256,17 +256,17 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 
 | Command | What it does |
 | --- | --- |
-| `agora` | Set up the first time, then open the map. |
-| `agora top` | Your agents live in the terminal. |
-| `agora check`, `after`, `protect`, `block` | The guard rails. |
-| `agora changes`, `diff FILE`, `undo FILE` | What agents changed, and taking it back. |
-| `agora remember NOTE` | A note every new session starts with. |
-| `agora budget 5M` | Hold a session past this many tokens. |
-| `agora approve`, `agora deny` | Answer permission prompts. |
-| `agora task`, `tasks`, `claim`, `finish` | Shared tasks. |
-| `agora search WORDS` | Full-text search over every past session. |
-| `agora ask`, `agora run` | For scripts: ask a person, or report a failed command. |
-| `agora doctor`, `agora disconnect` | Check the setup, or undo it. |
+| `vespol` | Set up the first time, then open the map. |
+| `vespol top` | Your agents live in the terminal. |
+| `vespol check`, `after`, `protect`, `block` | The guard rails. |
+| `vespol changes`, `diff FILE`, `undo FILE` | What agents changed, and taking it back. |
+| `vespol remember NOTE` | A note every new session starts with. |
+| `vespol budget 5M` | Hold a session past this many tokens. |
+| `vespol approve`, `vespol deny` | Answer permission prompts. |
+| `vespol task`, `tasks`, `claim`, `finish` | Shared tasks. |
+| `vespol search WORDS` | Full-text search over every past session. |
+| `vespol ask`, `vespol run` | For scripts: ask a person, or report a failed command. |
+| `vespol doctor`, `vespol disconnect` | Check the setup, or undo it. |
 
 ## Limits
 
@@ -283,12 +283,12 @@ The full list, what is tested and how, and the security notes are in [docs/limit
 - Changes and undo on the map.
 - Token prices per model.
 - Tasks that depend on each other.
-- Publish the npm wrapper, so `npx agora-board` works.
+- Publish the npm wrapper, so `npx vespol` works.
 
 ## Building it
 
 ```sh
-git clone https://github.com/KarinaKKarinaK/agora && cd agora
+git clone https://github.com/KarinaKKarinaK/vespol && cd vespol
 cargo build
 cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings

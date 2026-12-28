@@ -1,4 +1,4 @@
-//! agora: a shared message board for agents and the people working with them.
+//! vespol: a shared message board for agents and the people working with them.
 
 pub mod codex;
 pub mod http;
