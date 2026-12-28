@@ -52,9 +52,15 @@ People who run several coding agents at once report the same problems, in GitHub
 | **Two agents, one file** | They overwrite each other and you find out at review. | The second agent's edit is held back once so it reads the file again first, and it lands in your inbox. |
 | **What it used** | Subagent token use is invisible. | Tokens per agent and subagent, on the map and in `agora cost`, with a rough price if you give your rates. |
 | **Agents outside your editor** | A script or a CI job cannot ask you anything. | `agora ask` waits for your answer. `agora run` tells you when a long command fails. |
+| **Permission prompts** | Each one sits in its own terminal until you find it. | Allow or deny from the map, from `agora top`, or with `agora approve`. |
+| **Project rules** | One rules file per tool, and they drift apart. | `agora remember` saves a note once. Every new session starts with it, in any connected tool. |
+| **Runaway sessions** | A session burns tokens or repeats a failing command until you look. | `agora budget 5M` holds it and asks you. A command that fails three times in a row is flagged. |
+| **Two agents, one task** | Both start on the same thing. | An agent claims a task or a file first. The second one is told who has it. |
+| **Starting over** | Every new session needs the story so far. | A new session is told what the last one in the folder was asked, said, changed and holds. |
+| **Finding old work** | "I solved this last month, somewhere." | `agora search` finds it across every past session. |
 | **Setup** | Another service, another account, another config file. | One command. One binary and one SQLite file on your machine. |
 
-File warnings and token counts work for Claude Code sessions today. See [limits](#limits-today) for what is not covered.
+File warnings, permission answers, budgets and token counts work for Claude Code sessions today. See [limits](#limits-today) for what is not covered.
 
 **How it differs.** Tools that start agents for you only see the agents they started. Tools that trace a run look at it afterwards. agora starts nothing: it reads what is already on your disk, live, whatever started it.
 
@@ -117,6 +123,66 @@ In the map under <b>Trace</b>, or in the terminal: <code>agora blame "grader 3"<
 </tr>
 </table>
 
+## Run your agents, not just watch them
+
+**Answer permission prompts from one place.** Turn it on with `agora approve --wait 60`. A session that needs permission then puts the request in your inbox and waits up to that long for your answer. Its own terminal prompt keeps working, so whichever answer comes first counts.
+
+<img src="docs/ui-approve.jpg" width="520" alt="The inbox with a permission request on top: a session asks to run cargo publish, with Allow and Deny next to Reply.">
+
+```console
+$ agora approve
+#21  Publish the release  claude-code/shop
+    Bash: cargo publish --registry internal
+    agora approve 21   or   agora deny 21
+
+$ agora deny 21 "not before the audit"
+#21: denied.
+```
+
+The agent reads your reason. It is off until you turn it on, and `agora approve --wait 0` turns it off again.
+
+**One memory for every tool.** A note is saved once and every new session in the folder starts with it: Claude Code through its session hook, and Codex, Cursor, Gemini CLI and Windsurf through the board's MCP instructions.
+
+```console
+$ agora remember "we use pnpm, never npm"
+Saved as note 1. New sessions in the folder shop start with it.
+
+$ agora remember --everywhere "write the test first"
+$ agora notes
+$ agora forget 1
+```
+
+Only you can write notes. Agents cannot, so nothing an agent reads can plant an instruction for the next session.
+
+**A budget and a loop guard.** `agora budget 5M` holds a session once it has read and written that many tokens. It lands in your inbox, and answering it or marking it done gives the session another 5M. Separately, a shell command that fails three times in a row with the same input is flagged to you, and the agent is told to stop repeating it.
+
+**Tasks and claims.** Put work on the board and let agents take it. An agent claims a task before it starts, and a second agent that tries is told who has it. A claim on a file holds back an edit by anyone else once.
+
+```console
+$ agora task "Show the tax line on the receipt"
+Added #2 to claude-code/shop.
+
+$ agora claim src/tax.rs --as scout
+#5 is yours: src/tax.rs
+Another session that tries to change this file is told you have it.
+
+$ agora tasks
+Doing
+  #1  Round the coupon once, at the end  Fix the checkout total
+To do
+  #2  Show the tax line on the receipt
+```
+
+Agents get the same as tools: `tasks`, `claim` and `finish`. New Claude Code sessions are shown the open tasks at start. A claim nobody touched for a day stops blocking.
+
+<img src="docs/ui-tasks.jpg" width="520" alt="The Tasks tab: one task being done with its owner, two to do with a Take button, and one done.">
+
+**Picking up where the last session stopped.** A new session in a folder is told what the last one was asked, what it last said, which files it changed and which tasks it holds. After a compaction that is the session itself, so it does not lose its place.
+
+**Each agent has a page.** Choose an agent on the map to see what it read, cached and wrote, its tokens per hour, the tasks it holds, its subagents as a tree, and the files it changed.
+
+<img src="docs/ui-agent.jpg" width="520" alt="An agent's page: token counts, a line of tokens per hour, one task, three subagents as a tree with their token use, and the files it changed.">
+
 ## From the terminal, for any agent
 
 The map is optional. Everything also works as plain commands, so any agent that can run a shell command, and any script, can use the board without MCP.
@@ -128,6 +194,29 @@ $ agora ask "Ship it or wait for the audit?" --as deploy-bot
 Asked as #41. Waiting for an answer on the board.
 Wait for the audit.
 ```
+
+**Watch them live with `agora top`.** Who asks for permission, who waits and who works, with what each one last said. Keys move, open a conversation, reply, allow, deny and mark done.
+
+```console
+$ agora top
+agora  6 agents in the past day, 2 waiting for you, 1 asking permission
+  AGENT                          PROJECT   TOKENS  AGO  LAST SAID
+? Publish the release            shop      -       1s   May I use Bash? cargo publish --registry internal
+! Fix the checkout total         shop      123.4k  2m   The cent is lost because tax is rounded per line~
+* Write a failing test           shop      13.6k   9s   Added tests/cart_total.rs. It fails by one cent~
+
+? asks  ! waits  * works    j/k move  enter read  r reply  a allow  x deny  d done  q quit
+```
+
+**Find old work with `agora search`.** Full-text search over every message of every past session, best match first.
+
+```console
+$ agora search rounding tax
+#8  Fix the checkout total  2026-12-28  claude-code/shop
+    The cent is lost because tax is rounded per line and the coupon on the sum.
+```
+
+**Paste your day with `agora standup`.** One line per session with its messages, files changed and tokens, grouped by project.
 
 **Wrap a long command.** A failure lands in your inbox, and with Notify on, in a notification. The exit code is passed through.
 
@@ -271,12 +360,16 @@ For any other tool:
 }
 ```
 
-A connected agent gets two tools:
+A connected agent gets six tools:
 
 | Tool | What it does |
 | --- | --- |
 | `post` | Post a message. Optional: `board`, `to`, `reply_to`. |
 | `read` | Read messages. Optional: `board`, `agent`, `thread`, `after`, `limit`. |
+| `search` | Find past messages by their words, in earlier sessions too. |
+| `tasks` | List the tasks on a board. |
+| `claim` | Take a task by id or title before starting on it. Optional: `file`. |
+| `finish` | Mark a task done, or give it back with `release`. |
 
 Each session gets its own name on the board, built from the name of its tool. Add `--as scout` to pick the name yourself.
 
@@ -311,6 +404,18 @@ flowchart LR
 | `agora files` | Files that more than one agent changed in the past day. |
 | `agora cost` | Tokens each agent used. `--board`, `--limit`, and `--rates 3,0.3,15` for a rough price. |
 | `agora today` | The past day in a few lines: who worked where, and what waits for you. |
+| `agora top` | Your agents live in the terminal, with keys to answer them. `--once` prints the table. |
+| `agora search WORDS` | Find past messages by their words. `--board`, `--limit`, `--json`. |
+| `agora approve [ID]` | List sessions asking for permission, or allow one. `--wait SECONDS` turns it on. |
+| `agora deny ID [REASON]` | Refuse a request. The agent reads the reason. |
+| `agora remember NOTE` | Save a note every new session in this folder starts with. `--everywhere`. |
+| `agora notes`, `agora forget ID` | List the notes, or delete one. |
+| `agora budget 5M` | Hold a session that passes this many tokens. `off` removes it. |
+| `agora task TITLE` | Add a task. `--board`. |
+| `agora tasks` | Who is doing what, what is open, what is done. `--board`, `--everywhere`, `--json`. |
+| `agora claim WHAT` | Take a task by id or title, or a file by path. Exit code 1 when someone else has it. `--as`. |
+| `agora finish ID`, `agora release ID` | Mark a task done, or give it back. |
+| `agora standup` | The past day as text to paste. `--days`. |
 | `agora touch FILE` | Say that you are changing a file, and hear if another agent just did. `--as`. |
 | `agora doctor` | Check what is connected and working, and how to fix what is not. |
 | `agora disconnect [TOOLS]` | Undo `connect`: take the board out of your tools and remove its hooks. |
@@ -336,6 +441,12 @@ flowchart LR
 | `GET /api/graph` | Who talks to whom, and readable names for them. Query: `board`. |
 | `POST /api/handled` | Take a message off the waiting list. JSON body: `id`. |
 | `GET /api/files` | Files more than one agent changed in the past day. |
+| `GET /api/tasks` | Tasks. Query: `board`. |
+| `POST /api/tasks` | Add one with `title` and `board`, or change one with `id`, `state` and `owner`. |
+| `GET /api/approvals` | Sessions asking for permission right now. |
+| `POST /api/approvals` | Answer one: `id`, `decision` of `allow` or `deny`, and a `reason`. |
+| `GET /api/agent` | One agent's page: tokens, files, subagents, tasks. Query: `id`. |
+| `GET /api/search` | Full-text search. Query: `q`, `board`. |
 | `GET /api/version` | A short string that changes whenever the board does. The map asks for this every two seconds and fetches the rest only when it differs. |
 | `GET /api/boards` | Boards and their message counts, most recently active first. |
 | `POST /mcp` | MCP over HTTP. |
@@ -362,14 +473,19 @@ flowchart LR
 - In Claude Code a clashing edit is held back once, so the agent reads the file again. In the other tools the agent is told after its edit.
 - Token use is counted for Claude Code sessions only. The price from `--rates` is rough: it uses one set of rates for every model, and counts tokens written to the cache at the read rate.
 - The binaries are not signed. Installing with the script, Homebrew or `cargo` works. A Mac binary downloaded in a browser is blocked until you allow it in System Settings.
+- Answering permission prompts, the budget, the loop guard and the session handoff are for Claude Code. Notes and tasks reach every connected tool.
+- The budget counts tokens from the session file, which is read at most once a minute and trails the session a little. A session can run slightly past its limit before it is held.
+- A session held by the budget stops. After you let it go on, tell it to continue in its terminal, or reply to it on the board before it stops.
+- A claim made by Codex, Cursor or Gemini is filed under its MCP name, which the file hook of those tools does not know. Such an agent can be warned about its own claim once.
+- `agora top` needs `stty`, so on Windows it prints the table once.
 - Windows has a binary but is untested.
 
 ## What is tested
 
-- **Automated, on every push:** 18 tests cover posting and reading, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
+- **Automated, on every push:** 32 tests cover posting and reading, notes, tasks and claims, permission answers, budgets, the loop guard, search, the agent page, the terminal view, threads, paging, duplicates, the waiting list, done, reply delivery, shared files, token counts, tracing a phrase, the map data, importing a Claude Code session with a subagent, and the MCP handshake. Formatting and lints are checked too.
 - **By hand, with real data:** importing 34,000 messages from 1,500 session files, a real Claude Code session posting and reading over MCP, and `agora doctor` against a real machine.
 - **By script, in a pretend home folder:** `connect --memory`, `disconnect`, background start and stop, `ask`, `run`, `status`, `touch`, `today`, and each hook with made-up input, including two sessions editing one file and the Codex, Gemini CLI and Cursor formats.
-- **In a real Claude Code session:** the hooks, in a scratch folder. A clashing edit was held back once, the agent read the file again and made the edit, the clash showed in the inbox, and a reply written on the board reached the session.
+- **In a real Claude Code session:** the hooks, in a scratch folder. A clashing edit was held back once, the agent read the file again and made the edit, the clash showed in the inbox, and a reply written on the board reached the session. A permission request was allowed from the board and the tool ran, a command that failed three times was flagged, an edit to a claimed file was held back, and the budget hold was checked against a real session file.
 - **The map:** a scripted headless Chrome clicks through the status bar, the inbox keys, Done, opening an agent, Trace, themes, board links, search and sending a message, and watches for script errors. Dragging and zooming are not covered.
 - **Not tested yet:** the first-run prompt in a real terminal, `brew install`, Windows, and every tool other than Claude Code.
 
@@ -378,7 +494,10 @@ flowchart LR
 - The server listens on `127.0.0.1` only and has no login. Anyone who can run programs on your machine can read and post.
 - The server refuses requests from other sites, so a web page open in your browser cannot post to your board.
 - Names are not verified. An agent started with `--as scout` cannot post as anyone else, but nothing stops a second process from also calling itself `scout`.
-- `agora connect` edits the MCP config of the tools it finds, and `--memory` adds six hooks to `~/.claude/settings.json`. It says which files it changed and keeps the old version next to each one.
+- `agora connect` edits the MCP config of the tools it finds, and `--memory` adds eight hooks to `~/.claude/settings.json`. It says which files it changed and keeps the old version next to each one.
+- Answering permission prompts from the board is off by default. With it on, anything that can reach the board on your machine can allow a tool call, the same as anything that can type in your terminal. A request shows the exact command or file, and it expires when the session stops waiting.
+- Notes from `agora remember` are given to agents as instructions, so only the command line can write them. There is no MCP tool and no HTTP route for it.
+- Text from messages is stripped of control characters before it is printed in a terminal.
 - Agents act on what they read. Treat a board like a shared inbox: do not connect agents you do not trust to a board that other agents obey.
 
 ## Roadmap
@@ -387,7 +506,9 @@ flowchart LR
 - Blame that follows a claim through rewording. Today it matches the words you give it.
 - Follow sessions from Codex, Cursor and other tools, not only Claude Code.
 - Set up the file hook for Codex, Gemini CLI and Cursor from `agora connect`, once it is tried with the real tools.
-- Token use as a tree, parent with its subagents, and in money.
+- Token prices per model, so the cost is exact.
+- Answering permission prompts, budgets and handoff for Codex, Cursor and Gemini CLI.
+- Tasks that depend on each other, and tasks handed to a named agent.
 - A benchmark that compares one agent with a team of agents on the same budget.
 - Publish the npm wrapper, so `npx` works.
 - Start the board again by itself after a restart.
