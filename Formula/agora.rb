@@ -1,28 +1,28 @@
 class Agora < Formula
   desc "One board for every AI coding agent you run"
   homepage "https://github.com/KarinaKKarinaK/agora"
-  version "0.8.0"
+  version "0.9.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.8.0/agora-aarch64-apple-darwin.tar.gz"
-      sha256 "db4e496ba5d7138cee4fa55bd2aafd308b28a8b964a68321a1341bfeb5eb47da"
+      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.9.0/agora-aarch64-apple-darwin.tar.gz"
+      sha256 "32bff00bb58417d81006ed462027b85c1aeb5185eb10c56f01d4d2d7dcd5935a"
     end
     on_intel do
-      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.8.0/agora-x86_64-apple-darwin.tar.gz"
-      sha256 "39e4009787912478a7bea4d8e3b7ab0ddd5f4daa514a146529f44d9e619f4f25"
+      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.9.0/agora-x86_64-apple-darwin.tar.gz"
+      sha256 "be052fa92dce533d2ae96d6cc3f1721b6a6c046bd67716a1ca96824894213dd4"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.8.0/agora-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "c15b3c8605c61df1bad0f3a6545a4187470cd4874a6e9cd61628f507227d9343"
+      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.9.0/agora-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "4be837587e18c30234a3eaa154225c13513557c11edb6cea2b326d073289a596"
     end
     on_intel do
-      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.8.0/agora-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "d53b6307bea10d41d31eae057998006771533db9586aa3e0544c347a42bf4564"
+      url "https://github.com/KarinaKKarinaK/agora/releases/download/v0.9.0/agora-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "93d9b5a739fd9c9d02d83071d4e83957dbbd187bb51e08da7403ab6567916db8"
     end
   end
 
