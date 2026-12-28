@@ -45,6 +45,22 @@ CREATE TABLE IF NOT EXISTS repeats (
   command INTEGER NOT NULL,
   count INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS checks (
+  folder TEXT PRIMARY KEY,
+  command TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS protected (
+  folder TEXT NOT NULL,
+  pattern TEXT NOT NULL,
+  PRIMARY KEY (folder, pattern)
+);
+CREATE TABLE IF NOT EXISTS snapshots (
+  file TEXT NOT NULL,
+  author TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  body BLOB,
+  PRIMARY KEY (file, author)
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts
   USING fts5(body, content='messages', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS messages_fts_add AFTER INSERT ON messages BEGIN
@@ -59,6 +75,40 @@ const MAX_NOTE: usize = 2000;
 pub const CLAIM_LIFE_MS: i64 = 24 * 3_600_000;
 /// Marks around the words a search matched, for the caller to style.
 pub const MARK: (char, char) = ('\u{1}', '\u{2}');
+
+/// Snapshots older than this are dropped.
+const SNAPSHOT_LIFE_MS: i64 = 14 * CLAIM_LIFE_MS;
+
+/// A file as it was before an agent first changed it.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Snapshot {
+    pub file: String,
+    pub author: String,
+    pub ts: i64,
+    /// None when the file did not exist yet.
+    #[serde(skip)]
+    pub body: Option<Vec<u8>>,
+}
+
+/// Whether `text` matches `pattern`, where `*` stands for any run of
+/// characters, slashes included.
+pub fn glob(pattern: &str, text: &str) -> bool {
+    let Some((first, rest)) = pattern.split_once('*') else {
+        return pattern == text;
+    };
+    let Some(mut text) = text.strip_prefix(first) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let last = parts.pop().unwrap_or("");
+    for part in parts {
+        match text.find(part) {
+            Some(at) => text = &text[at + part.len()..],
+            None => return false,
+        }
+    }
+    text.ends_with(last)
+}
 
 /// A note every new session in a project starts with.
 #[derive(Debug, Serialize, PartialEq)]
@@ -263,6 +313,143 @@ impl Store {
     /// Delete a note. False when there was none with that id.
     pub fn forget(&self, id: i64) -> Result<bool> {
         Ok(self.conn.execute("DELETE FROM notes WHERE id = ?1", [id])? > 0)
+    }
+
+    // Guards a person sets for a folder: a check to pass, files to leave alone.
+
+    /// The command a session in `folder` must pass before it may stop.
+    /// None removes it.
+    pub fn set_check(&self, folder: &str, command: Option<&str>) -> Result<()> {
+        match command {
+            Some(command) => self.conn.execute(
+                "INSERT INTO checks (folder, command) VALUES (?1, ?2)
+                 ON CONFLICT (folder) DO UPDATE SET command = excluded.command",
+                params![folder, text("command", command, MAX_NOTE)?],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM checks WHERE folder = ?1", [folder])?,
+        };
+        Ok(())
+    }
+
+    pub fn check(&self, folder: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT command FROM checks WHERE folder = ?1",
+                [folder],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn protect(&self, folder: &str, pattern: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO protected (folder, pattern) VALUES (?1, ?2)",
+            params![folder, text("pattern", pattern, MAX_TITLE)?],
+        )?;
+        Ok(())
+    }
+
+    /// False when the pattern was not protected.
+    pub fn unprotect(&self, folder: &str, pattern: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM protected WHERE folder = ?1 AND pattern = ?2",
+            params![folder, pattern],
+        )? > 0)
+    }
+
+    pub fn protected(&self, folder: &str) -> Result<Vec<String>> {
+        Ok(self
+            .conn
+            .prepare("SELECT pattern FROM protected WHERE folder = ?1 ORDER BY pattern")?
+            .query_map([folder], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    // Snapshots: a file as it was before an agent first changed it.
+
+    /// Keep `body` as what `file` held before `author` touched it. Only the
+    /// first call for a file and author stores anything, unless `replace`.
+    pub fn snapshot(
+        &self,
+        file: &str,
+        author: &str,
+        body: Option<&[u8]>,
+        now: i64,
+        replace: bool,
+    ) -> Result<bool> {
+        let how = if replace { "REPLACE" } else { "IGNORE" };
+        let stored = self.conn.execute(
+            &format!(
+                "INSERT OR {how} INTO snapshots (file, author, ts, body) VALUES (?1, ?2, ?3, ?4)"
+            ),
+            params![file, author, now, body],
+        )? > 0;
+        if stored {
+            self.conn.execute(
+                "DELETE FROM snapshots WHERE ts < ?1",
+                [now - SNAPSHOT_LIFE_MS],
+            )?;
+        }
+        Ok(stored)
+    }
+
+    /// Snapshots taken since `since`, the latest first. With a file, only
+    /// that file. With an author, only that agent.
+    pub fn snapshots(
+        &self,
+        file: Option<&str>,
+        author: Option<&str>,
+        since: i64,
+    ) -> Result<Vec<Snapshot>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT file, author, ts, body FROM snapshots
+             WHERE (?1 IS NULL OR file = ?1) AND (?2 IS NULL OR author = ?2) AND ts >= ?3
+             ORDER BY ts DESC, file",
+        )?;
+        let rows = stmt.query_map(params![file, author, since], |r| {
+            Ok(Snapshot {
+                file: r.get(0)?,
+                author: r.get(1)?,
+                ts: r.get(2)?,
+                body: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether `author` changed any file after `since`.
+    pub fn changed_since(&self, author: &str, since: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM touches WHERE author = ?1 AND ts > ?2)",
+            params![author, since],
+            |r| r.get(0),
+        )?)
+    }
+
+    // A number kept per thing and agent, such as how far a file was read.
+
+    pub fn mark(&self, what: &str, author: &str) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT ts FROM seen WHERE file = ?1 AND author = ?2",
+                [what, author],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    pub fn set_mark(&self, what: &str, author: &str, value: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO seen (file, author, ts) VALUES (?1, ?2, ?3)
+             ON CONFLICT (file, author) DO UPDATE SET ts = excluded.ts",
+            params![what, author, value],
+        )?;
+        Ok(())
     }
 
     // Tasks and claims.
@@ -729,6 +916,82 @@ mod tests {
         })
         .unwrap()
         .id
+    }
+
+    #[test]
+    fn a_star_stands_for_anything() {
+        assert!(glob("migrations/*", "migrations/0042_tokens.sql"));
+        assert!(glob("*.lock", "Cargo.lock"));
+        assert!(glob("src/*/secret.rs", "src/a/b/secret.rs"));
+        assert!(glob(".env*", ".env.local"));
+        assert!(glob("*", "anything/at/all"));
+        assert!(glob("Cargo.toml", "Cargo.toml"));
+        assert!(!glob("Cargo.toml", "Cargo.toml.bak"));
+        assert!(!glob("migrations/*", "src/migrations.rs"));
+        assert!(!glob("*.lock", "lock.rs"));
+        assert!(!glob("a*b*c", "acb"));
+    }
+
+    #[test]
+    fn guards_are_kept_per_folder() {
+        let s = Store::in_memory().unwrap();
+        s.set_check("/work/shop", Some("cargo  test")).unwrap();
+        assert_eq!(
+            s.check("/work/shop").unwrap().as_deref(),
+            Some("cargo test")
+        );
+        assert_eq!(s.check("/work/blog").unwrap(), None);
+        s.set_check("/work/shop", None).unwrap();
+        assert_eq!(s.check("/work/shop").unwrap(), None);
+
+        s.protect("/work/shop", "migrations/*").unwrap();
+        s.protect("/work/shop", "migrations/*").unwrap();
+        assert_eq!(s.protected("/work/shop").unwrap(), ["migrations/*"]);
+        assert!(s.unprotect("/work/shop", "migrations/*").unwrap());
+        assert!(!s.unprotect("/work/shop", "migrations/*").unwrap());
+    }
+
+    #[test]
+    fn the_first_version_of_a_file_is_the_one_kept() {
+        let s = Store::in_memory().unwrap();
+        let day = CLAIM_LIFE_MS;
+        assert!(
+            s.snapshot("/a.rs", "scout", Some(b"one"), 20 * day, false)
+                .unwrap()
+        );
+        assert!(
+            !s.snapshot("/a.rs", "scout", Some(b"two"), 20 * day + 1, false)
+                .unwrap()
+        );
+        // A file that did not exist is remembered as such.
+        s.snapshot("/new.rs", "scout", None, 20 * day + 2, false)
+            .unwrap();
+        let kept = s.snapshots(None, Some("scout"), 0).unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].body, None);
+        assert_eq!(kept[1].body.as_deref(), Some(&b"one"[..]));
+        assert!(
+            s.snapshot("/a.rs", "scout", Some(b"two"), 20 * day + 3, true)
+                .unwrap()
+        );
+        assert_eq!(
+            s.snapshots(Some("/a.rs"), None, 0).unwrap()[0]
+                .body
+                .as_deref(),
+            Some(&b"two"[..])
+        );
+        // Old ones go when a new one is stored.
+        s.snapshot("/b.rs", "probe", Some(b"x"), 40 * day, false)
+            .unwrap();
+        assert_eq!(s.snapshots(None, None, 0).unwrap().len(), 1);
+        assert_eq!(
+            (
+                s.mark("read:/t", "scout").unwrap(),
+                s.set_mark("read:/t", "scout", 7).unwrap()
+            ),
+            (0, ())
+        );
+        assert_eq!(s.mark("read:/t", "scout").unwrap(), 7);
     }
 
     #[test]

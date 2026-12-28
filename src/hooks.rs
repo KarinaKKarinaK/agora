@@ -8,16 +8,23 @@
 use crate::{count, notify, now_ms};
 use agora::Result;
 use agora::store::{NewMessage, Store};
+use agora::work::glob;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// A clash counts when two sessions change a file within this long.
 const CLASH_MS: i64 = 30 * 60_000;
 /// The same failing command this many times in a row is a loop.
 const LOOP_AT: i64 = 3;
-/// How often a session's own file is read again to count its tokens.
-const RECOUNT_MS: i64 = 60_000;
+/// A failing check sends the agent back to work this many times, then the
+/// person is told.
+const CHECK_TRIES: i64 = 3;
+/// A check that runs longer than this counts as failed.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(300);
+/// Files larger than this are not kept for undo.
+const KEEP_BYTES: u64 = 1 << 20;
 
 /// One call from a tool, with the parts every moment needs worked out.
 struct Call<'a> {
@@ -201,11 +208,22 @@ impl Call<'_> {
             held.push(reason);
         }
         for file in edited(&self.note, &self.cwd) {
+            if let Some(reason) = self.protected(&file)? {
+                // Refused every time, not once: the person said hands off.
+                held.push(reason);
+                continue;
+            }
+            if before {
+                self.keep(&file)?;
+            }
             if let Some(reason) = self.claimed(&file)? {
                 held.push(reason);
             } else if let Some(reason) = self.clash(&file, before)? {
                 held.push(reason);
             }
+        }
+        if let Some(failing) = self.check()? {
+            said.push_str(&failing);
         }
         if let Some(warning) = self.looping()? {
             said.push_str(&warning);
@@ -310,15 +328,21 @@ impl Call<'_> {
         if limit <= 0 {
             return Ok(None);
         }
-        // Tokens are counted from the session's own file. Reading it on every
-        // tool call would be slow, so it is read at most once a minute.
+        // Tokens are counted from the session's own file. Only what was
+        // added since the last call is read, so this is cheap enough to do
+        // before every tool call and the count is never stale.
         if self.tool == "claude"
             && let Some(file) = self.note["transcript_path"].as_str()
-            && self
-                .store
-                .once_every("recount", &self.session, RECOUNT_MS)?
         {
-            let _ = agora::import::claude_code(self.store, Path::new(file));
+            self.recount(Path::new(file))?;
+            // A subagent writes to a file of its own, next to the session's.
+            if let Some(agent) = self.note["agent_id"].as_str() {
+                let own = Path::new(file)
+                    .with_extension("")
+                    .join("subagents")
+                    .join(format!("agent-{agent}.jsonl"));
+                self.recount(&own)?;
+            }
         }
         let Some((used, told)) = self.store.over_budget(&self.author, limit)? else {
             return Ok(None);
@@ -346,6 +370,136 @@ impl Call<'_> {
              budget, and do not try other tools.",
             count(used),
             count(limit)
+        )))
+    }
+
+    fn recount(&self, file: &Path) -> Result<()> {
+        if !file.exists() {
+            return Ok(());
+        }
+        let key = format!("read:{}", file.display());
+        let from = self.store.mark(&key, "")? as u64;
+        if let Ok(next) = agora::import::count_new(self.store, file, from) {
+            self.store.set_mark(&key, "", next as i64)?;
+        }
+        Ok(())
+    }
+
+    /// The person marked this file as not to be changed by agents. Patterns
+    /// are kept for the folder they were set in and apply to everything
+    /// below it.
+    fn protected(&self, file: &str) -> Result<Option<String>> {
+        let path = Path::new(file);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        for folder in self.cwd.ancestors() {
+            let Ok(inside) = path.strip_prefix(folder) else {
+                continue;
+            };
+            let inside = inside.to_string_lossy();
+            let patterns = self.store.protected(&folder.to_string_lossy())?;
+            // A pattern without a slash names a file wherever it is.
+            let hit = patterns
+                .iter()
+                .find(|p| glob(p, &inside) || (!p.contains('/') && glob(p, &name)));
+            if let Some(pattern) = hit {
+                return Ok(Some(format!(
+                    "the user protected {file} (pattern `{pattern}`). Do not change it, with \
+                     this tool or any other. If the task cannot be done without it, stop and \
+                     ask the user."
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Keep the file as it is now, before this agent changes it for the
+    /// first time, so the person can see the difference and take it back.
+    fn keep(&self, file: &str) -> Result<()> {
+        // Files that usually hold secrets are never copied into the board.
+        let name = Path::new(file)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        let secret = name.starts_with(".env")
+            || name.starts_with("id_")
+            || [".pem", ".key", ".p12", ".pfx"]
+                .iter()
+                .any(|end| name.ends_with(end));
+        if secret || !self.store.once(&format!("kept:{file}"), &self.author)? {
+            return Ok(());
+        }
+        let body = match std::fs::metadata(file) {
+            Ok(meta) if meta.len() > KEEP_BYTES || !meta.is_file() => return Ok(()),
+            Ok(_) => Some(std::fs::read(file)?),
+            // It does not exist yet. Taking the change back means removing it.
+            Err(_) => None,
+        };
+        self.store
+            .snapshot(file, &self.author, body.as_deref(), now_ms(), false)?;
+        Ok(())
+    }
+
+    /// The session wants to stop. When the person set a check for this
+    /// folder and the session changed files since it last passed, the check
+    /// is run, and a failure sends the agent back to work with the output.
+    fn check(&self) -> Result<Option<String>> {
+        if self.event != "Stop" {
+            return Ok(None);
+        }
+        let found = self.cwd.ancestors().find_map(|folder| {
+            let command = self.store.check(&folder.to_string_lossy()).ok()??;
+            Some((folder.to_path_buf(), command))
+        });
+        let Some((folder, command)) = found else {
+            return Ok(None);
+        };
+        let passed = self.store.mark("check:passed", &self.author)?;
+        if !self.store.changed_since(&self.author, passed)? {
+            return Ok(None);
+        }
+        let (ok, output) = run_check(&command, &folder);
+        if ok {
+            self.store
+                .set_mark("check:passed", &self.author, now_ms())?;
+            self.store.set_mark("check:failed", &self.author, 0)?;
+            return Ok(None);
+        }
+        let end: String = {
+            let clean: Vec<char> = output
+                .chars()
+                .filter(|c| !c.is_control() || *c == '\n')
+                .collect();
+            clean[clean.len().saturating_sub(3000)..].iter().collect()
+        };
+        let fails = self.store.mark("check:failed", &self.author)? + 1;
+        if fails > CHECK_TRIES {
+            // Enough rounds. Let it stop, and put it in front of the person.
+            self.store.set_mark("check:failed", &self.author, 0)?;
+            self.store
+                .set_mark("check:passed", &self.author, now_ms())?;
+            let last: String = end
+                .chars()
+                .rev()
+                .take(600)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            self.tell_person(
+                format!(
+                    "Needs you: `{command}` still fails after {CHECK_TRIES} tries. I stopped.\n{last}"
+                ),
+                self.fresh("check"),
+            )?;
+            notify(&self.project(), &format!("{command} still fails"));
+            return Ok(None);
+        }
+        self.store.set_mark("check:failed", &self.author, fails)?;
+        Ok(Some(format!(
+            "agora: the user requires `{command}` to pass before you stop, and it fails (try \
+             {fails} of {CHECK_TRIES}). Fix what it reports, then finish. Its output ends \
+             with:\n{end}\n"
         )))
     }
 
@@ -416,6 +570,49 @@ impl Call<'_> {
             .strip_prefix(&self.cwd)
             .unwrap_or(Path::new(file))
             .display()
+    }
+}
+
+/// Run the person's check in `folder`. Returns whether it passed and what
+/// it printed. The command comes from `agora check`, typed by the person.
+fn run_check(command: &str, folder: &Path) -> (bool, String) {
+    let log = std::env::temp_dir().join(format!("agora-check-{}.log", std::process::id()));
+    let run = || -> std::io::Result<bool> {
+        let out = std::fs::File::create(&log)?;
+        let (shell, flag) = if cfg!(windows) {
+            ("cmd", "/C")
+        } else {
+            ("sh", "-c")
+        };
+        let mut child = Command::new(shell)
+            .args([flag, command])
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(out.try_clone()?)
+            .stderr(out)
+            .spawn()?;
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status.success());
+            }
+            if started.elapsed() > CHECK_TIMEOUT {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::other("it ran for more than five minutes"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let result = run();
+    let mut output = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
+    let _ = std::fs::remove_file(&log);
+    match result {
+        Ok(ok) => (ok, output),
+        Err(e) => {
+            output.push_str(&format!("\nagora could not finish the check: {e}"));
+            (false, output)
+        }
     }
 }
 

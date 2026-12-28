@@ -4,8 +4,9 @@
 use crate::{BOLD, DIM, GREEN, count, now_ms, paint};
 use agora::Result;
 use agora::store::{Query, Store};
-use agora::work::{Claim, MARK, Task};
-use std::path::Path;
+use agora::work::{Claim, MARK, Snapshot, Task};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The name of the folder you are in. Notes and boards are kept per folder.
 pub fn project() -> Result<String> {
@@ -23,9 +24,12 @@ pub fn here(store: &Store, board: Option<String>) -> Result<String> {
     if let Some(board) = board {
         return Ok(board);
     }
-    let sessions = format!("claude-code/{}", project()?);
-    let known = store.boards()?.iter().any(|b| b.name == sessions);
-    Ok(if known { sessions } else { "main".into() })
+    let boards = store.boards()?;
+    let project = project()?;
+    let known = [format!("claude-code/{project}"), format!("codex/{project}")]
+        .into_iter()
+        .find(|name| boards.iter().any(|b| b.name == *name));
+    Ok(known.unwrap_or_else(|| "main".into()))
 }
 
 fn day(ts: i64) -> String {
@@ -85,8 +89,57 @@ pub fn remember(store: &Store, note: &str, everywhere: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn notes(store: &Store, everywhere: bool) -> Result<()> {
+/// The `count` newest folders under `dir`, three levels down: Codex keeps
+/// its sessions as year/month/day.
+pub fn latest(dir: &Path, count: usize) -> Result<Vec<PathBuf>> {
+    let mut level = vec![dir.to_path_buf()];
+    for _ in 0..3 {
+        let mut next = Vec::new();
+        for folder in &level {
+            for entry in std::fs::read_dir(folder)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    next.push(path);
+                }
+            }
+        }
+        level = next;
+    }
+    level.sort();
+    Ok(level.into_iter().rev().take(count).collect())
+}
+
+const NOTES_START: &str = "<!-- agora notes: start. Change them with `agora remember` and `agora forget`, then export again. -->";
+const NOTES_END: &str = "<!-- agora notes: end -->";
+
+/// Write the notes into a file that tools read by themselves, such as
+/// AGENTS.md. Only the part between the two marks is replaced.
+fn export(file: &Path, notes: &[agora::work::Note]) -> Result<()> {
+    let mut block = format!("{NOTES_START}\n");
+    for n in notes {
+        block.push_str(&format!("- {}\n", n.body));
+    }
+    block.push_str(NOTES_END);
+    let old = std::fs::read_to_string(file).unwrap_or_default();
+    let new = match (old.find(NOTES_START), old.find(NOTES_END)) {
+        (Some(start), Some(end)) if start < end => {
+            format!("{}{block}{}", &old[..start], &old[end + NOTES_END.len()..])
+        }
+        _ if old.trim().is_empty() => format!("{block}\n"),
+        _ => format!("{}\n\n{block}\n", old.trim_end()),
+    };
+    std::fs::write(file, new)?;
+    let count = notes.len();
+    let word = if count == 1 { "note" } else { "notes" };
+    println!("Wrote {count} {word} into {}.", file.display());
+    Ok(())
+}
+
+pub fn notes(store: &Store, everywhere: bool, file: Option<&Path>) -> Result<()> {
     let project = project()?;
+    if let Some(file) = file {
+        return export(file, &store.notes(Some(&project))?);
+    }
     let notes = store.notes(if everywhere { None } else { Some(&project) })?;
     if notes.is_empty() {
         println!("No notes yet. Add one: agora remember \"we use pnpm, never npm\"");
@@ -251,6 +304,247 @@ pub fn approve_wait(store: &Store, seconds: i64) -> Result<()> {
     Ok(())
 }
 
+/// The folder guards are kept for: the one you are in.
+fn folder() -> Result<String> {
+    Ok(std::env::current_dir()?.to_string_lossy().into_owned())
+}
+
+pub fn check(store: &Store, command: Option<&str>, off: bool) -> Result<()> {
+    let folder = folder()?;
+    if off {
+        store.set_check(&folder, None)?;
+    } else if let Some(command) = command {
+        store.set_check(&folder, Some(command))?;
+    }
+    match store.check(&folder)? {
+        Some(command) => {
+            println!("Sessions in this folder must pass `{command}` before they stop.");
+            println!(
+                "{}",
+                paint(
+                    DIM,
+                    "It runs when a session that changed files wants to stop. A failure sends \
+                     it back to work, three times at most. Needs: agora connect --memory"
+                )
+            );
+        }
+        None => println!("No check for this folder. Set one: agora check \"cargo test\""),
+    }
+    Ok(())
+}
+
+pub fn protect(store: &Store, pattern: Option<&str>) -> Result<()> {
+    let folder = folder()?;
+    if let Some(pattern) = pattern {
+        store.protect(&folder, pattern.trim_start_matches("./"))?;
+    }
+    let patterns = store.protected(&folder)?;
+    if patterns.is_empty() {
+        println!("Nothing is protected here. Try: agora protect \"migrations/*\"");
+        return Ok(());
+    }
+    println!("Agents are kept from changing these, in this folder and below:");
+    for p in patterns {
+        println!("  {p}");
+    }
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "This stops the edit tools. A shell command can still change a file."
+        )
+    );
+    Ok(())
+}
+
+pub fn unprotect(store: &Store, pattern: &str) -> Result<()> {
+    if !store.unprotect(&folder()?, pattern.trim_start_matches("./"))? {
+        return Err(format!("{pattern} is not protected here. List them: agora protect").into());
+    }
+    println!("{pattern} can be changed again.");
+    Ok(())
+}
+
+/// An agent by its id or by the name it is shown under.
+fn agent_named(store: &Store, kept: &[Snapshot], name: &str) -> Result<String> {
+    kept.iter()
+        .map(|k| &k.author)
+        .find(|id| *id == name || store.label(id).eq_ignore_ascii_case(name))
+        .cloned()
+        .ok_or_else(|| format!("no agent called {name:?} changed anything lately").into())
+}
+
+/// Lines added and removed, counted without regard to order. Close enough
+/// to tell a small change from a large one.
+fn size_of_change(old: &[u8], new: &[u8]) -> (usize, usize) {
+    let mut lines: std::collections::HashMap<&[u8], i64> = Default::default();
+    for line in new.split(|b| *b == b'\n') {
+        *lines.entry(line).or_default() += 1;
+    }
+    for line in old.split(|b| *b == b'\n') {
+        *lines.entry(line).or_default() -= 1;
+    }
+    let added = lines.values().filter(|n| **n > 0).sum::<i64>();
+    let removed = -lines.values().filter(|n| **n < 0).sum::<i64>();
+    (added as usize, removed as usize)
+}
+
+pub fn changes(store: &Store, agent: Option<&str>) -> Result<()> {
+    let kept = store.snapshots(None, None, now_ms() - 7 * 86_400_000)?;
+    let only = agent
+        .map(|name| agent_named(store, &kept, name))
+        .transpose()?;
+    let kept: Vec<&Snapshot> = kept
+        .iter()
+        .filter(|k| k.author != "undo" && only.as_ref().is_none_or(|id| *id == k.author))
+        .collect();
+    if kept.is_empty() {
+        println!("No agent changed a file in the past week, as far as agora saw.");
+        println!(
+            "{}",
+            paint(
+                DIM,
+                "Copies are kept for Claude Code edits. Needs: agora connect --memory"
+            )
+        );
+        return Ok(());
+    }
+    let cwd = std::env::current_dir()?;
+    let mut authors: Vec<&String> = kept.iter().map(|k| &k.author).collect();
+    authors.dedup();
+    authors.sort();
+    authors.dedup();
+    for author in authors {
+        println!("{}", paint(GREEN, &plain_line(&store.label(author))));
+        for k in kept.iter().filter(|k| &k.author == author) {
+            let path = Path::new(&k.file);
+            let shown = path.strip_prefix(&cwd).unwrap_or(path).display();
+            let what = match (&k.body, std::fs::read(path)) {
+                (None, Ok(_)) => "new file".to_string(),
+                (None, Err(_)) => "made, then removed".to_string(),
+                (Some(_), Err(_)) => "removed".to_string(),
+                (Some(old), Ok(new)) if *old == new => "back to how it was".to_string(),
+                (Some(old), Ok(new)) => {
+                    let (added, removed) = size_of_change(old, &new);
+                    format!("+{added} -{removed}")
+                }
+            };
+            println!(
+                "  {shown}  {}",
+                paint(DIM, &format!("{what}, first changed {}", day(k.ts)))
+            );
+        }
+    }
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "See one: agora diff FILE    Take one back: agora undo FILE"
+        )
+    );
+    Ok(())
+}
+
+fn plain_line(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The copy of `file` kept before an agent first changed it. With several
+/// agents, the one named, or else the earliest: that is the file before any
+/// of them touched it.
+fn kept_copy(store: &Store, file: &Path, agent: Option<&str>) -> Result<(PathBuf, Snapshot)> {
+    let path = std::path::absolute(file)?;
+    let mut kept = store.snapshots(Some(&path.to_string_lossy()), None, 0)?;
+    let wanted = agent
+        .map(|name| agent_named(store, &kept, name))
+        .transpose()?;
+    kept.retain(|k| match &wanted {
+        Some(id) => k.author == *id,
+        None => k.author != "undo",
+    });
+    let found = kept.into_iter().next_back().ok_or_else(|| {
+        format!(
+            "agora has no earlier copy of {}. It keeps one when a Claude Code session first \
+             changes a file.",
+            file.display()
+        )
+    })?;
+    Ok((path, found))
+}
+
+pub fn diff(store: &Store, file: &Path, agent: Option<&str>) -> Result<()> {
+    let (path, kept) = kept_copy(store, file, agent)?;
+    let before = std::env::temp_dir().join(format!("agora-before-{}", std::process::id()));
+    std::fs::write(&before, kept.body.as_deref().unwrap_or_default())?;
+    println!(
+        "{}",
+        paint(
+            DIM,
+            &format!(
+                "{} since {} first changed it, {}",
+                file.display(),
+                plain_line(&store.label(&kept.author)),
+                day(kept.ts)
+            )
+        )
+    );
+    // git draws a better diff and works outside a repository too.
+    let shown = Command::new("git")
+        .args(["--no-pager", "diff", "--no-index", "--"])
+        .arg(&before)
+        .arg(&path)
+        .status()
+        .or_else(|_| {
+            Command::new("diff")
+                .arg("-u")
+                .arg(&before)
+                .arg(&path)
+                .status()
+        });
+    let _ = std::fs::remove_file(&before);
+    match shown {
+        Ok(status) if status.code() == Some(0) => println!("No difference: the file is as it was."),
+        Ok(_) => {}
+        Err(_) => return Err("neither git nor diff is installed to show the difference".into()),
+    }
+    Ok(())
+}
+
+pub fn undo(store: &Store, file: &Path, agent: Option<&str>) -> Result<()> {
+    let (path, kept) = kept_copy(store, file, agent)?;
+    let key = path.to_string_lossy();
+    // What is there now is kept too, so an undo can itself be taken back.
+    let now = std::fs::read(&path).ok();
+    store.snapshot(&key, "undo", now.as_deref(), now_ms(), true)?;
+    match &kept.body {
+        Some(body) => std::fs::write(&path, body)?,
+        None => {
+            if now.is_some() {
+                std::fs::remove_file(&path)?;
+            }
+        }
+    }
+    let who = plain_line(&store.label(&kept.author));
+    match (&kept.body, kept.author.as_str()) {
+        (_, "undo") => println!("{} is back to how it was before the undo.", file.display()),
+        (Some(_), _) => println!(
+            "{} is back to how it was before {who} changed it.",
+            file.display()
+        ),
+        (None, _) => println!(
+            "{} did not exist before {who} made it. Removed.",
+            file.display()
+        ),
+    }
+    if kept.author != "undo" {
+        println!(
+            "Changed your mind? agora undo {} --agent undo",
+            file.display()
+        );
+    }
+    Ok(())
+}
+
 /// "5M", "250k" or a plain number, as tokens.
 fn tokens(text: &str) -> Result<i64> {
     let text = text.trim().to_lowercase();
@@ -367,7 +661,14 @@ pub fn standup(store: &Store, days: i64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::tokens;
+    use super::{size_of_change, tokens};
+
+    #[test]
+    fn a_change_is_sized_by_its_lines() {
+        assert_eq!(size_of_change(b"a\nb\nc", b"a\nB\nc\nd"), (2, 1));
+        assert_eq!(size_of_change(b"same", b"same"), (0, 0));
+        assert_eq!(size_of_change(b"", b"x\ny"), (2, 1));
+    }
 
     #[test]
     fn budgets_read_the_way_people_write_them() {

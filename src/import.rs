@@ -45,6 +45,27 @@ pub fn claude_code(store: &Store, path: &Path) -> Result<Imported> {
     sync(store, path, &mut HashMap::new())
 }
 
+/// Count the tokens in what was added to a session file after `from` bytes,
+/// and return where to start next time. Reading only the new part is cheap
+/// enough to do before every tool call, which keeps a budget exact.
+pub fn count_new(store: &Store, file: &Path, from: u64) -> Result<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(file)?;
+    // A file that shrank was replaced. Start over.
+    let from = if f.metadata()?.len() < from { 0 } else { from };
+    f.seek(SeekFrom::Start(from))?;
+    let mut added = Vec::new();
+    f.read_to_end(&mut added)?;
+    // A line still being written is left for next time.
+    let whole = added.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    for line in added[..whole].split(|b| *b == b'\n') {
+        if let Ok(record) = serde_json::from_slice::<Value>(line) {
+            count_usage(store, &record)?;
+        }
+    }
+    Ok(from + whole as u64)
+}
+
 /// Like [`claude_code`], for calling again and again while sessions are
 /// running: files that have not grown since the last call are skipped.
 /// `seen` remembers their sizes between calls.
@@ -123,7 +144,7 @@ fn is_subagent_meta(path: &Path) -> bool {
     path.to_string_lossy().ends_with(".meta.json")
 }
 
-fn find_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+pub(crate) fn find_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     if path.is_dir() {
         for entry in fs::read_dir(path)? {
             find_files(&entry?.path(), out)?;
@@ -375,5 +396,26 @@ mod tests {
         let all = s.read(&Query::default()).unwrap();
         assert_eq!(all[0].time, "2026-01-02 03:04:05");
         assert!(all.iter().all(|m| !m.body.contains("noise")));
+    }
+
+    #[test]
+    fn tokens_are_counted_from_only_what_was_added() {
+        let file = std::env::temp_dir().join(format!("agora-count-{}.jsonl", std::process::id()));
+        let record = |id: &str, tokens: i64| {
+            serde_json::json!({ "type": "assistant", "sessionId": "abcdefgh-1",
+                "message": { "id": id, "usage": { "input_tokens": tokens, "output_tokens": 1 } } })
+            .to_string()
+        };
+        let s = Store::in_memory().unwrap();
+        // The second line is still being written: no newline yet.
+        let half = record("m2", 20);
+        fs::write(&file, format!("{}\n{}", record("m1", 10), &half[..30])).unwrap();
+        let at = count_new(&s, &file, 0).unwrap();
+        assert_eq!(s.used("claude-abcdefgh").unwrap(), 11);
+        fs::write(&file, format!("{}\n{half}\n", record("m1", 10))).unwrap();
+        let end = count_new(&s, &file, at).unwrap();
+        assert_eq!(s.used("claude-abcdefgh").unwrap(), 32);
+        assert_eq!(count_new(&s, &file, end).unwrap(), end);
+        fs::remove_file(&file).unwrap();
     }
 }

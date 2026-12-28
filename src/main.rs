@@ -189,6 +189,40 @@ enum Cmd {
         /// The notes of every folder
         #[arg(long)]
         everywhere: bool,
+        /// Also write them into a file every tool reads, such as AGENTS.md
+        #[arg(long, value_name = "FILE")]
+        export: Option<PathBuf>,
+    },
+    /// Make sessions in this folder pass a command before they stop, such as "cargo test"
+    Check {
+        command: Option<String>,
+        /// Remove the check
+        #[arg(long)]
+        off: bool,
+    },
+    /// Keep agents from changing files that match a pattern, such as "migrations/*"
+    Protect { pattern: Option<String> },
+    /// Let agents change those files again
+    Unprotect { pattern: String },
+    /// What each agent changed, from the copy kept before its first edit
+    Changes {
+        /// Only this agent, by name or id
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Show what an agent changed in a file
+    Diff {
+        file: PathBuf,
+        /// The agent, when more than one changed the file
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Put a file back the way it was before an agent first changed it
+    Undo {
+        file: PathBuf,
+        /// The agent, when more than one changed the file
+        #[arg(long)]
+        agent: Option<String>,
     },
     /// Delete a note
     Forget {
@@ -308,8 +342,26 @@ fn run() -> Result<()> {
         Some(Cmd::Open { port, no_watch }) => serve(&db, port, true, !no_watch)?,
         Some(Cmd::Serve { port, no_watch }) => serve(&db, port, false, !no_watch)?,
         Some(Cmd::Import { path }) => {
-            let path = path.unwrap_or_else(|| home().join(".claude").join("projects"));
-            let done = agora::import::claude_code(&store, &path)?;
+            let codex = home().join(".codex").join("sessions");
+            let mut done = match &path {
+                // A Codex session file has "rollout" in its name.
+                Some(path)
+                    if path.to_string_lossy().contains("rollout") || path.starts_with(&codex) =>
+                {
+                    agora::codex::sync(&store, path, &mut HashMap::new())?
+                }
+                Some(path) => agora::import::claude_code(&store, path)?,
+                None => {
+                    agora::import::claude_code(&store, &home().join(".claude").join("projects"))?
+                }
+            };
+            if path.is_none() && codex.exists() {
+                let more = agora::codex::sync(&store, &codex, &mut HashMap::new())?;
+                done.messages += more.messages;
+                done.files += more.files;
+                done.already += more.already;
+                done.rejected += more.rejected;
+            }
             println!(
                 "{} new messages from {} files ({} already imported, {} rejected)",
                 done.messages, done.files, done.already, done.rejected
@@ -632,7 +684,15 @@ fn run() -> Result<()> {
             json,
         }) => commands::search(&store, &words, board.as_deref(), limit, json)?,
         Some(Cmd::Remember { note, everywhere }) => commands::remember(&store, &note, everywhere)?,
-        Some(Cmd::Notes { everywhere }) => commands::notes(&store, everywhere)?,
+        Some(Cmd::Notes { everywhere, export }) => {
+            commands::notes(&store, everywhere, export.as_deref())?
+        }
+        Some(Cmd::Check { command, off }) => commands::check(&store, command.as_deref(), off)?,
+        Some(Cmd::Protect { pattern }) => commands::protect(&store, pattern.as_deref())?,
+        Some(Cmd::Unprotect { pattern }) => commands::unprotect(&store, &pattern)?,
+        Some(Cmd::Changes { agent }) => commands::changes(&store, agent.as_deref())?,
+        Some(Cmd::Diff { file, agent }) => commands::diff(&store, &file, agent.as_deref())?,
+        Some(Cmd::Undo { file, agent }) => commands::undo(&store, &file, agent.as_deref())?,
         Some(Cmd::Forget { id }) => commands::forget(&store, id)?,
         Some(Cmd::Task { title, board }) => commands::add_task(&store, &title, board)?,
         Some(Cmd::Tasks {
@@ -982,9 +1042,33 @@ const HOOKS: [(&str, &str); 8] = [
     ("UserPromptSubmit", "hook"),
 ];
 
-fn add_hooks(exe: &Path) -> Result<()> {
-    let path = home().join(".claude").join("settings.json");
-    let mut settings: serde_json::Value = match std::fs::read_to_string(&path) {
+/// What Codex runs. It has the same hook file format as Claude Code.
+const CODEX_HOOKS: [(&str, &str); 4] = [
+    ("SessionStart", "brief"),
+    ("UserPromptSubmit", "hook codex"),
+    ("PostToolUse", "hook codex"),
+    ("Stop", "hook codex"),
+];
+
+/// The hook files agora writes to, for the tools found on this machine.
+type HookSet = &'static [(&'static str, &'static str)];
+
+fn hook_files() -> Vec<(&'static str, PathBuf, HookSet)> {
+    let mut files = vec![(
+        "Claude Code",
+        home().join(".claude").join("settings.json"),
+        &HOOKS[..],
+    )];
+    let codex = home().join(".codex");
+    if codex.is_dir() {
+        files.push(("Codex", codex.join("hooks.json"), &CODEX_HOOKS[..]));
+    }
+    files
+}
+
+/// Add our commands to one hook file. False when they were all there.
+fn write_hooks(path: &Path, exe: &Path, hooks: &[(&str, &str)]) -> Result<bool> {
+    let mut settings: serde_json::Value = match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
             format!(
                 "{} is not valid JSON ({e}). Left untouched.",
@@ -997,17 +1081,19 @@ fn add_hooks(exe: &Path) -> Result<()> {
         return Err(format!("{} is not a JSON object. Left untouched.", path.display()).into());
     }
     let mut added = false;
-    for (event, arg) in HOOKS {
+    for (event, arg) in hooks {
         let list = &mut settings["hooks"][event];
         if list.is_null() {
             *list = serde_json::json!([]);
         }
         let Some(list) = list.as_array_mut() else {
-            return Err(
-                format!("hooks.{event} in settings.json is not a list. Left untouched.").into(),
-            );
+            return Err(format!(
+                "hooks.{event} in {} is not a list. Left untouched.",
+                path.display()
+            )
+            .into());
         };
-        let ours = format!(" {arg}");
+        let ours = format!(" {arg}\"");
         if list.iter().any(|hook| {
             let hook = hook.to_string();
             hook.contains("agora") && hook.contains(&ours)
@@ -1019,23 +1105,40 @@ fn add_hooks(exe: &Path) -> Result<()> {
         list.push(serde_json::json!({ "hooks": [{ "type": "command", "command": command }] }));
         added = true;
     }
-    if !added {
+    if added {
+        if path.exists() {
+            std::fs::copy(path, path.with_extension("json.before-agora"))?;
+        }
+        std::fs::write(path, serde_json::to_string_pretty(&settings)? + "\n")?;
+    }
+    Ok(added)
+}
+
+fn add_hooks(exe: &Path) -> Result<()> {
+    let mut any = false;
+    for (tool, path, hooks) in hook_files() {
+        if write_hooks(&path, exe, hooks)? {
+            any = true;
+            println!(
+                "  Changed {} for {tool} (the old version is kept next to it).",
+                path.display()
+            );
+            if tool == "Codex" {
+                println!(
+                    "  Codex asks you to trust new hooks once: type /hooks in a Codex session."
+                );
+            }
+        }
+    }
+    if !any {
         println!("Memory was already on.");
         return Ok(());
     }
-    if path.exists() {
-        std::fs::copy(&path, path.with_extension("json.before-agora"))?;
-    }
-    std::fs::write(&path, serde_json::to_string_pretty(&settings)? + "\n")?;
     println!(
-        "Memory is on: each new session starts with notes from earlier ones in the same folder."
+        "Memory is on: each new session starts with your notes and where the last one left off."
     );
     println!("A session that stops to ask for permission now shows up as waiting on the board.");
     println!("What you reply on the map is handed to the session as it works.");
-    println!(
-        "  Changed {} (the old version is kept next to it).",
-        path.display()
-    );
     Ok(())
 }
 
@@ -1366,8 +1469,11 @@ fn disconnect(only: Vec<String>) -> Result<()> {
         };
         println!("  {} {title:<12} {note}", paint(DIM, "-"));
     }
-    if only.is_empty() || only.iter().any(|o| o == "claude") {
-        let path = home().join(".claude").join("settings.json");
+    for (tool, path, _) in hook_files() {
+        let short = if tool == "Codex" { "codex" } else { "claude" };
+        if !only.is_empty() && !only.iter().any(|o| o == short) {
+            continue;
+        }
         let mut settings = read_json(&path);
         let mut removed = 0;
         if let Some(hooks) = settings["hooks"].as_object_mut() {
@@ -1412,6 +1518,19 @@ fn brief(store: &Store) -> Result<()> {
     if sessions.exists() {
         let _ = agora::import::claude_code(store, &sessions);
     }
+    // Codex keeps a folder per day. Today's and yesterday's are enough to
+    // know where its last session here stopped.
+    let codex = home().join(".codex").join("sessions");
+    if let Ok(days) = commands::latest(&codex, 2) {
+        for day in days {
+            let _ = agora::codex::sync(store, &day, &mut HashMap::new());
+        }
+    }
+    // A Codex session picks up after a Claude Code one, and the other way round.
+    let boards = [
+        format!("claude-code/{}", project.to_string_lossy()),
+        format!("codex/{}", project.to_string_lossy()),
+    ];
     let board = format!("claude-code/{}", project.to_string_lossy());
     let one_line = |text: &str, max: usize| -> String {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1434,7 +1553,7 @@ fn brief(store: &Store) -> Result<()> {
     let last = store
         .agents(now_ms() - 14 * 86_400_000)?
         .into_iter()
-        .find(|a| a.board == board && !a.id.starts_with("subagent-"));
+        .find(|a| boards.contains(&a.board) && !a.id.starts_with("subagent-"));
     if let Some(last) = last {
         let said = store.read(&Query {
             agent: Some(last.id.clone()),
@@ -1538,7 +1657,12 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
         std::thread::spawn(move || {
             let Ok(store) = Store::open(&db) else { return };
             let mut seen = HashMap::new();
+            let codex = home().join(".codex").join("sessions");
+            let mut seen_codex = HashMap::new();
             loop {
+                if codex.exists() {
+                    let _ = agora::codex::sync(&store, &codex, &mut seen_codex);
+                }
                 let _ = agora::import::sync(&store, &sessions, &mut seen);
                 std::thread::sleep(Duration::from_secs(10));
             }
