@@ -32,6 +32,14 @@ pub fn run(server: Server, db: &Path, port: u16) -> Result<()> {
             let store = Store::open(db)?;
             Ok(std::thread::spawn(move || {
                 for mut req in server.incoming_requests() {
+                    // The page's font is the one reply that is not text.
+                    if req.url() == "/geist.woff2" {
+                        let font = &include_bytes!("../ui/geist.woff2")[..];
+                        let kind =
+                            Header::from_bytes("Content-Type", "font/woff2").expect("valid header");
+                        let _ = req.respond(Response::from_data(font).with_header(kind));
+                        continue;
+                    }
                     let (status, content_type, body) = route(&store, &mut req, port);
                     let header =
                         Header::from_bytes("Content-Type", content_type).expect("valid header");
