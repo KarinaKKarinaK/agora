@@ -357,6 +357,88 @@ pub fn protect(store: &Store, pattern: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Shell commands that are refused when `agora block --defaults` is used.
+const BLOCK_DEFAULTS: [&str; 7] = [
+    "git push*--force",
+    "git push* -f",
+    "git reset --hard",
+    "git clean -",
+    "--no-verify",
+    "rm -rf ~",
+    "rm -rf $HOME",
+];
+
+pub fn block(store: &Store, pattern: Option<&str>, defaults: bool) -> Result<()> {
+    let folder = folder()?;
+    if defaults {
+        for pattern in BLOCK_DEFAULTS {
+            store.add_rule(&folder, "block", pattern, "")?;
+        }
+    }
+    if let Some(pattern) = pattern {
+        store.add_rule(&folder, "block", pattern.trim(), "")?;
+    }
+    let rules = store.rules(&folder, "block")?;
+    if rules.is_empty() {
+        println!("No shell command is blocked here. Try: agora block \"git push --force\"");
+        println!("Or start from a short list of destructive ones: agora block --defaults");
+        return Ok(());
+    }
+    println!("Agents are refused shell commands that contain any of these, here and below:");
+    for (pattern, _) in rules {
+        println!("  {pattern}");
+    }
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "Checked before the command runs, in Claude Code. `*` stands for anything."
+        )
+    );
+    Ok(())
+}
+
+pub fn unblock(store: &Store, pattern: &str) -> Result<()> {
+    if !store.drop_rule(&folder()?, "block", pattern.trim())? {
+        return Err(format!("{pattern:?} is not blocked here. List them: agora block").into());
+    }
+    println!("{pattern} can be run again.");
+    Ok(())
+}
+
+pub fn after(store: &Store, pattern: Option<&str>, command: Option<&str>, off: bool) -> Result<()> {
+    let folder = folder()?;
+    match (pattern, command) {
+        (Some(pattern), _) if off => {
+            if !store.drop_rule(&folder, "after", pattern)? {
+                return Err(format!("nothing runs after edits to {pattern:?} here").into());
+            }
+        }
+        (Some(pattern), Some(command)) => store.add_rule(&folder, "after", pattern, command)?,
+        (Some(_), None) => {
+            return Err("give the command too: agora after \"*.rs\" \"cargo check\"".into());
+        }
+        (None, _) => {}
+    }
+    let rules = store.rules(&folder, "after")?;
+    if rules.is_empty() {
+        println!("Nothing runs after edits here. Try: agora after \"*.rs\" \"cargo check\"");
+        return Ok(());
+    }
+    println!("After an agent edits a matching file, here and below:");
+    for (pattern, command) in rules {
+        println!("  {pattern}  {}", paint(DIM, &command));
+    }
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "A failure goes straight back to the agent. Each run gets a minute at most."
+        )
+    );
+    Ok(())
+}
+
 pub fn unprotect(store: &Store, pattern: &str) -> Result<()> {
     if !store.unprotect(&folder()?, pattern.trim_start_matches("./"))? {
         return Err(format!("{pattern} is not protected here. List them: agora protect").into());

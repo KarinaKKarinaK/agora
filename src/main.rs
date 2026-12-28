@@ -204,6 +204,25 @@ enum Cmd {
     Protect { pattern: Option<String> },
     /// Let agents change those files again
     Unprotect { pattern: String },
+    /// Refuse shell commands that contain a pattern, such as "git push --force"
+    Block {
+        pattern: Option<String>,
+        /// Add a short list of destructive commands
+        #[arg(long)]
+        defaults: bool,
+    },
+    /// Let agents run those commands again
+    Unblock { pattern: String },
+    /// After an agent edits a matching file, run a command and hand it any failure
+    After {
+        /// Which files, such as "*.rs"
+        pattern: Option<String>,
+        /// What to run, such as "cargo check"
+        command: Option<String>,
+        /// Remove it
+        #[arg(long)]
+        off: bool,
+    },
     /// What each agent changed, from the copy kept before its first edit
     Changes {
         /// Only this agent, by name or id
@@ -690,6 +709,15 @@ fn run() -> Result<()> {
         Some(Cmd::Check { command, off }) => commands::check(&store, command.as_deref(), off)?,
         Some(Cmd::Protect { pattern }) => commands::protect(&store, pattern.as_deref())?,
         Some(Cmd::Unprotect { pattern }) => commands::unprotect(&store, &pattern)?,
+        Some(Cmd::Block { pattern, defaults }) => {
+            commands::block(&store, pattern.as_deref(), defaults)?
+        }
+        Some(Cmd::Unblock { pattern }) => commands::unblock(&store, &pattern)?,
+        Some(Cmd::After {
+            pattern,
+            command,
+            off,
+        }) => commands::after(&store, pattern.as_deref(), command.as_deref(), off)?,
         Some(Cmd::Changes { agent }) => commands::changes(&store, agent.as_deref())?,
         Some(Cmd::Diff { file, agent }) => commands::diff(&store, &file, agent.as_deref())?,
         Some(Cmd::Undo { file, agent }) => commands::undo(&store, &file, agent.as_deref())?,

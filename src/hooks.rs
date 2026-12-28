@@ -23,6 +23,8 @@ const LOOP_AT: i64 = 3;
 const CHECK_TRIES: i64 = 3;
 /// A check that runs longer than this counts as failed.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(300);
+/// A command run after an edit gets this long.
+const AFTER_TIMEOUT: Duration = Duration::from_secs(60);
 /// Files larger than this are not kept for undo.
 const KEEP_BYTES: u64 = 1 << 20;
 
@@ -207,6 +209,9 @@ impl Call<'_> {
         if before && let Some(reason) = self.budget()? {
             held.push(reason);
         }
+        if before && let Some(reason) = self.shield()? {
+            held.push(reason);
+        }
         for file in edited(&self.note, &self.cwd) {
             if let Some(reason) = self.protected(&file)? {
                 // Refused every time, not once: the person said hands off.
@@ -221,6 +226,9 @@ impl Call<'_> {
             } else if let Some(reason) = self.clash(&file, before)? {
                 held.push(reason);
             }
+        }
+        if let Some(failing) = self.after()? {
+            said.push_str(&failing);
         }
         if let Some(failing) = self.check()? {
             said.push_str(&failing);
@@ -398,9 +406,7 @@ impl Call<'_> {
             let inside = inside.to_string_lossy();
             let patterns = self.store.protected(&folder.to_string_lossy())?;
             // A pattern without a slash names a file wherever it is.
-            let hit = patterns
-                .iter()
-                .find(|p| glob(p, &inside) || (!p.contains('/') && glob(p, &name)));
+            let hit = patterns.iter().find(|p| hits(p, &inside, &name));
             if let Some(pattern) = hit {
                 return Ok(Some(format!(
                     "the user protected {file} (pattern `{pattern}`). Do not change it, with \
@@ -410,6 +416,76 @@ impl Call<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// A fixed check on every shell command before it runs. No model is
+    /// asked: the person's patterns decide. A command that contains a
+    /// blocked pattern is refused, and so is one that looks like it writes
+    /// to a protected file.
+    fn shield(&self) -> Result<Option<String>> {
+        let Some(command) = self.note["tool_input"]["command"].as_str() else {
+            return Ok(None);
+        };
+        for folder in self.cwd.ancestors() {
+            for (pattern, _) in self.store.rules(&folder.to_string_lossy(), "block")? {
+                if blocked(&pattern, command) {
+                    return Ok(Some(format!(
+                        "the user blocked shell commands that contain `{pattern}`. Do not run \
+                         it, and do not reach the same result another way. If the task needs \
+                         it, stop and ask the user."
+                    )));
+                }
+            }
+        }
+        if writes(command) {
+            for word in words(command).take(200) {
+                let file = self.cwd.join(word);
+                if let Some(reason) = self.protected(&file.to_string_lossy())? {
+                    return Ok(Some(reason));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// After an edit to a file, run the commands the person set for files
+    /// like it. A failure is handed to the agent at once, while the edit is
+    /// still fresh, instead of at the end.
+    fn after(&self) -> Result<Option<String>> {
+        if !matches!(
+            self.event.as_str(),
+            "PostToolUse" | "AfterTool" | "afterFileEdit"
+        ) {
+            return Ok(None);
+        }
+        let mut said = String::new();
+        let mut ran: Vec<String> = Vec::new();
+        for file in edited(&self.note, &self.cwd) {
+            let path = Path::new(&file);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            for folder in self.cwd.ancestors() {
+                let Ok(inside) = path.strip_prefix(folder) else {
+                    continue;
+                };
+                let inside = inside.to_string_lossy();
+                for (pattern, command) in self.store.rules(&folder.to_string_lossy(), "after")? {
+                    if !hits(&pattern, &inside, &name) || ran.contains(&command) {
+                        continue;
+                    }
+                    let (ok, output) = run_check(&command, folder, AFTER_TIMEOUT);
+                    if !ok {
+                        said.push_str(&format!(
+                            "agora: the user runs `{command}` after every edit to files like \
+                             `{pattern}`. After your edit to {file} it fails. Fix that before \
+                             you go on. Its output ends with:\n{}\n",
+                            tail(&output, 2000)
+                        ));
+                    }
+                    ran.push(command);
+                }
+            }
+        }
+        Ok((!said.is_empty()).then_some(said))
     }
 
     /// Keep the file as it is now, before this agent changes it for the
@@ -458,7 +534,7 @@ impl Call<'_> {
         if !self.store.changed_since(&self.author, passed)? {
             return Ok(None);
         }
-        let (ok, output) = run_check(&command, &folder);
+        let (ok, output) = run_check(&command, &folder, CHECK_TIMEOUT);
         if ok {
             self.store
                 .set_mark("check:passed", &self.author, now_ms())?;
@@ -573,9 +649,96 @@ impl Call<'_> {
     }
 }
 
+/// Whether a pattern names this file. A pattern without a slash names a
+/// file wherever it is.
+fn hits(pattern: &str, inside: &str, name: &str) -> bool {
+    glob(pattern, inside) || (!pattern.contains('/') && glob(pattern, name))
+}
+
+/// Whether a shell command contains a blocked pattern. Runs of spaces count
+/// as one, so spacing does not get around it.
+fn blocked(pattern: &str, command: &str) -> bool {
+    let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    glob(&format!("*{}*", squeeze(pattern)), &squeeze(command))
+}
+
+// Kept simple: a list of the usual ways a shell command changes a file. It
+// misses a script that writes from inside (python -c, a Makefile target).
+// The real answer there is a sandbox, which is the coding tool's job.
+fn writes(command: &str) -> bool {
+    let command = command
+        .replace("2>&1", "")
+        .replace("2>/dev/null", "")
+        .replace(">/dev/null", "")
+        .replace("> /dev/null", "");
+    [
+        ">",
+        "rm ",
+        "mv ",
+        "cp ",
+        "tee ",
+        "touch ",
+        "truncate ",
+        "chmod ",
+        "sed -i",
+        "perl -i",
+        "git checkout",
+        "git restore",
+        "git rm",
+        "git mv",
+        "dd ",
+    ]
+    .iter()
+    .any(|way| command.contains(way))
+}
+
+/// The words of a shell command, split where a path could start or end.
+fn words(command: &str) -> impl Iterator<Item = &str> {
+    command
+        .split(|c: char| c.is_whitespace() || "\"'=<>;|&()".contains(c))
+        .filter(|word| !word.is_empty() && !word.starts_with('-'))
+}
+
+/// The end of a command's output, without control characters.
+fn tail(output: &str, most: usize) -> String {
+    let clean: Vec<char> = output
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
+    clean[clean.len().saturating_sub(most)..].iter().collect()
+}
+
+#[cfg(test)]
+mod shield_tests {
+    use super::{blocked, words, writes};
+
+    #[test]
+    fn a_blocked_pattern_is_found_anywhere_in_a_command() {
+        assert!(blocked(
+            "git push --force",
+            "cd app && git  push   --force origin main"
+        ));
+        assert!(blocked("git push*--force", "git push origin main --force"));
+        assert!(blocked("--no-verify", "git commit -m x --no-verify"));
+        assert!(!blocked("git push --force", "git push origin main"));
+    }
+
+    #[test]
+    fn reading_a_file_is_not_writing_it() {
+        assert!(!writes("cat migrations/001.sql 2>&1"));
+        assert!(!writes("grep -n id migrations/001.sql 2>/dev/null"));
+        assert!(writes("echo x >> migrations/001.sql"));
+        assert!(writes("sed -i '' s/a/b/ migrations/001.sql"));
+        assert!(writes("rm migrations/001.sql"));
+        let found: Vec<&str> = words("echo 'x'>migrations/001.sql; rm -f \"a b\"").collect();
+        assert!(found.contains(&"migrations/001.sql"));
+        assert!(!found.contains(&"-f"));
+    }
+}
+
 /// Run the person's check in `folder`. Returns whether it passed and what
 /// it printed. The command comes from `agora check`, typed by the person.
-fn run_check(command: &str, folder: &Path) -> (bool, String) {
+fn run_check(command: &str, folder: &Path, limit: Duration) -> (bool, String) {
     let log = std::env::temp_dir().join(format!("agora-check-{}.log", std::process::id()));
     let run = || -> std::io::Result<bool> {
         let out = std::fs::File::create(&log)?;
@@ -596,10 +759,13 @@ fn run_check(command: &str, folder: &Path) -> (bool, String) {
             if let Some(status) = child.try_wait()? {
                 return Ok(status.success());
             }
-            if started.elapsed() > CHECK_TIMEOUT {
+            if started.elapsed() > limit {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(std::io::Error::other("it ran for more than five minutes"));
+                return Err(std::io::Error::other(format!(
+                    "it ran for more than {} seconds",
+                    limit.as_secs()
+                )));
             }
             std::thread::sleep(Duration::from_millis(100));
         }

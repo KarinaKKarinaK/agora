@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS protected (
   pattern TEXT NOT NULL,
   PRIMARY KEY (folder, pattern)
 );
+CREATE TABLE IF NOT EXISTS rules (
+  folder TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  pattern TEXT NOT NULL,
+  command TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (folder, kind, pattern)
+);
 CREATE TABLE IF NOT EXISTS snapshots (
   file TEXT NOT NULL,
   author TEXT NOT NULL,
@@ -365,6 +372,45 @@ impl Store {
             .conn
             .prepare("SELECT pattern FROM protected WHERE folder = ?1 ORDER BY pattern")?
             .query_map([folder], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A rule for a folder. `kind` is "block" (a shell command to refuse)
+    /// or "after" (a command to run after an edit to a matching file).
+    pub fn add_rule(&self, folder: &str, kind: &str, pattern: &str, command: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO rules (folder, kind, pattern, command) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                folder,
+                kind,
+                text("pattern", pattern, MAX_TITLE)?,
+                if command.is_empty() {
+                    String::new()
+                } else {
+                    text("command", command, MAX_NOTE)?
+                }
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// False when there was no such rule.
+    pub fn drop_rule(&self, folder: &str, kind: &str, pattern: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM rules WHERE folder = ?1 AND kind = ?2 AND pattern = ?3",
+            params![folder, kind, pattern],
+        )? > 0)
+    }
+
+    /// The rules of one kind for a folder, as (pattern, command).
+    pub fn rules(&self, folder: &str, kind: &str) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .conn
+            .prepare(
+                "SELECT pattern, command FROM rules WHERE folder = ?1 AND kind = ?2
+                 ORDER BY pattern",
+            )?
+            .query_map([folder, kind], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
 
@@ -947,6 +993,22 @@ mod tests {
         s.protect("/work/shop", "migrations/*").unwrap();
         s.protect("/work/shop", "migrations/*").unwrap();
         assert_eq!(s.protected("/work/shop").unwrap(), ["migrations/*"]);
+        s.add_rule("/work/shop", "block", "git push --force", "")
+            .unwrap();
+        s.add_rule("/work/shop", "after", "*.rs", "cargo check")
+            .unwrap();
+        s.add_rule("/work/shop", "after", "*.rs", "cargo clippy")
+            .unwrap();
+        assert_eq!(
+            s.rules("/work/shop", "block").unwrap()[0].0,
+            "git push --force"
+        );
+        assert_eq!(
+            s.rules("/work/shop", "after").unwrap(),
+            [("*.rs".to_string(), "cargo clippy".to_string())]
+        );
+        assert!(s.drop_rule("/work/shop", "after", "*.rs").unwrap());
+        assert!(!s.drop_rule("/work/shop", "after", "*.rs").unwrap());
         assert!(s.unprotect("/work/shop", "migrations/*").unwrap());
         assert!(!s.unprotect("/work/shop", "migrations/*").unwrap());
     }
