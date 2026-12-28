@@ -265,9 +265,14 @@ fn conversation(store: &Store, agent: &Agent, width: usize, height: usize) -> Re
 
 fn draw(lines: &[String]) {
     let mut out = String::from("\x1b[H");
-    for line in lines {
+    // No line break after the last line: on a full screen it would scroll
+    // the first line away.
+    for (n, line) in lines.iter().enumerate() {
+        if n > 0 {
+            out.push_str("\r\n");
+        }
         out.push_str(line);
-        out.push_str("\x1b[K\r\n");
+        out.push_str("\x1b[K");
     }
     out.push_str("\x1b[J");
     print!("{out}");
