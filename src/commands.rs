@@ -458,7 +458,7 @@ fn agent_named(store: &Store, kept: &[Snapshot], name: &str) -> Result<String> {
 
 /// Lines added and removed, counted without regard to order. Close enough
 /// to tell a small change from a large one.
-fn size_of_change(old: &[u8], new: &[u8]) -> (usize, usize) {
+pub fn size_of_change(old: &[u8], new: &[u8]) -> (usize, usize) {
     let mut lines: std::collections::HashMap<&[u8], i64> = Default::default();
     for line in new.split(|b| *b == b'\n') {
         *lines.entry(line).or_default() += 1;
@@ -527,7 +527,7 @@ pub fn changes(store: &Store, agent: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn plain_line(text: &str) -> String {
+pub fn plain_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 

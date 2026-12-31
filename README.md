@@ -207,6 +207,16 @@ Wait for the audit.
 | `vespol status` | One line for tmux or the Claude Code status line. |
 | `vespol notes --export AGENTS.md` | Writes your notes into a file, for tools that only read that. |
 
+## GitHub
+
+These three use the `gh` command line tool, so there is nothing to set up.
+
+| | |
+| --- | --- |
+| `vespol issues` | Open issues become tasks that agents can claim. `--label bug` narrows it. |
+| `vespol ci` | Waits for the workflow run on your branch. A failure lands in your inbox with the end of its log. |
+| `vespol pr` | Which agent changed which file on this branch. `--comment` posts it on the pull request. |
+
 ## Install
 
 ```sh
@@ -270,6 +280,7 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 | `vespol budget 5M` | Hold a session past this many tokens. |
 | `vespol approve`, `vespol deny` | Answer permission prompts. |
 | `vespol task`, `tasks`, `claim`, `finish` | Shared tasks. |
+| `vespol issues`, `ci`, `pr` | GitHub: issues as tasks, workflow runs in your inbox, a note for the pull request. |
 | `vespol search WORDS` | Full-text search over every past session. |
 | `vespol ask`, `vespol run` | For scripts: ask a person, or report a failed command. |
 | `vespol doctor`, `vespol disconnect` | Check the setup, or undo it. |

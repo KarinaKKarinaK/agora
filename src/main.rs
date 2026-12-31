@@ -9,6 +9,7 @@ use vespol::Result;
 use vespol::store::{Message, NewMessage, Query, Store};
 
 mod commands;
+mod github;
 mod hooks;
 mod top;
 
@@ -254,6 +255,27 @@ enum Cmd {
         /// [default: the board of this folder]
         #[arg(long)]
         board: Option<String>,
+    },
+    /// Turn the open GitHub issues of this repository into tasks. Needs `gh`
+    Issues {
+        /// Only issues with this label
+        #[arg(long)]
+        label: Option<String>,
+        /// [default: the board of this folder]
+        #[arg(long)]
+        board: Option<String>,
+    },
+    /// Wait for the GitHub workflow run on this branch. A failure lands in your inbox with its log
+    Ci {
+        /// [default: the board of this folder]
+        #[arg(long)]
+        board: Option<String>,
+    },
+    /// Which agent changed what on this branch, as text for a pull request
+    Pr {
+        /// Post it as a comment on the pull request of this branch
+        #[arg(long)]
+        comment: bool,
     },
     /// Tasks: who is doing what, what is open, what is done
     Tasks {
@@ -731,6 +753,9 @@ fn run() -> Result<()> {
         Some(Cmd::Undo { file, agent }) => commands::undo(&store, &file, agent.as_deref())?,
         Some(Cmd::Forget { id }) => commands::forget(&store, id)?,
         Some(Cmd::Task { title, board }) => commands::add_task(&store, &title, board)?,
+        Some(Cmd::Issues { label, board }) => github::issues(&store, board, label.as_deref())?,
+        Some(Cmd::Ci { board }) => std::process::exit(github::ci(&store, board)?),
+        Some(Cmd::Pr { comment }) => github::pr(&store, comment)?,
         Some(Cmd::Tasks {
             board,
             everywhere,

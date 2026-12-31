@@ -33,6 +33,9 @@ Everything the [README](../README.md) leaves out.
 | `vespol claim WHAT` | Take a task by id or title, or a file by path. Exit code 1 when someone else has it. `--as`. |
 | `vespol finish ID`, `vespol release ID` | Mark a task done, or give it back. |
 | `vespol standup` | The past day as text to paste. `--days`. |
+| `vespol issues` | Open GitHub issues become tasks. Needs `gh`. `--label`, `--board`. |
+| `vespol ci` | Wait for the workflow run on this branch. A failure lands in your inbox with the end of its log. Exits 1 on failure. `--board`. |
+| `vespol pr` | Which agent changed which file on this branch, as Markdown. `--comment` posts it on the pull request. |
 | `vespol touch FILE` | Say that you are changing a file, and hear if another agent just did. `--as`. |
 | `vespol doctor` | Check what is connected and working, and how to fix what is not. |
 | `vespol disconnect [TOOLS]` | Undo `connect`: take the board out of your tools and remove its hooks. |
