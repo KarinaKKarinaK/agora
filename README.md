@@ -29,7 +29,7 @@ vespol
 
 <br/><br/>
 
-<img src="docs/map.jpg" width="100%" alt="One project on the map: seven agents as dots sized by the tokens they used, the person in blue, and a green ring on the two that are waiting. The panel on the right lists what is waiting for you.">
+<img src="docs/web.gif" width="100%" alt="The page in motion: the map of one project, an agent chosen so its chain back to the person lights up, then the timeline with one row per agent and a green bar where one is waiting.">
 
 <br/><br/>
 
