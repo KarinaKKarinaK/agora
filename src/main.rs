@@ -484,7 +484,11 @@ fn run() -> Result<()> {
         Some(Cmd::Import { path }) => {
             let codex = home().join(".codex").join("sessions");
             let pi = home().join(".pi").join("agent").join("sessions");
+            let opencode = home().join(".local/share/opencode/opencode.db");
             let mut done = match &path {
+                Some(path) if path.file_name().is_some_and(|n| n == "opencode.db") => {
+                    vespol::opencode::sync(&store, path, &mut 0)?
+                }
                 // A Codex session file has "rollout" in its name.
                 Some(path)
                     if path.to_string_lossy().contains("rollout") || path.starts_with(&codex) =>
@@ -508,6 +512,13 @@ fn run() -> Result<()> {
                 } else {
                     vespol::pi::sync(&store, folder, &mut HashMap::new())?
                 };
+                done.messages += more.messages;
+                done.files += more.files;
+                done.already += more.already;
+                done.rejected += more.rejected;
+            }
+            if path.is_none() && opencode.exists() {
+                let more = vespol::opencode::sync(&store, &opencode, &mut 0)?;
                 done.messages += more.messages;
                 done.files += more.files;
                 done.already += more.already;
@@ -1888,12 +1899,17 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
             let mut seen_codex = HashMap::new();
             let pi = home().join(".pi").join("agent").join("sessions");
             let mut seen_pi = HashMap::new();
+            let opencode = home().join(".local/share/opencode/opencode.db");
+            let mut seen_opencode = 0;
             loop {
                 if codex.exists() {
                     let _ = vespol::codex::sync(&store, &codex, &mut seen_codex);
                 }
                 if pi.exists() {
                     let _ = vespol::pi::sync(&store, &pi, &mut seen_pi);
+                }
+                if opencode.exists() {
+                    let _ = vespol::opencode::sync(&store, &opencode, &mut seen_opencode);
                 }
                 // A few small jobs for the local helper, if the person set one.
                 let _ = vespol::stack::help(&store, now_ms(), 3);

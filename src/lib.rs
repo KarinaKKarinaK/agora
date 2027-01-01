@@ -5,6 +5,7 @@ pub mod distill;
 pub mod http;
 pub mod import;
 pub mod mcp;
+pub mod opencode;
 pub mod pi;
 pub mod stack;
 pub mod store;
