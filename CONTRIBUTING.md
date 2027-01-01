@@ -28,6 +28,7 @@ cargo run -- serve --no-watch       # the page, without importing your sessions
 | `src/store.rs`, `src/work.rs` | The SQLite store: messages, tasks, guards, kept copies. |
 | `src/trace.rs` | What sessions did: subagents, skills, edits, guard rails that stepped in. Behind `spawns` and `unused`. |
 | `src/stack.rs`, `src/local.rs` | Local models: what is installed, who does which job, cost per model, the helper jobs, `try`, `setup`, `pull`. |
+| `src/opencode.rs` | Reading opencode sessions from its SQLite file. |
 | `src/pi.rs`, `src/distill.rs` | Reading Pi sessions, and the training set export: what sessions did, call by call, with the filters. |
 | `src/hooks.rs`, `src/codex.rs` | Hooks for Claude Code and Codex. |
 | `src/github.rs` | The commands that use `gh`. |
