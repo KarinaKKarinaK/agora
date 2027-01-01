@@ -148,6 +148,12 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 .stack a { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .stack .cmd { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .stack .cmd code { flex: 1; padding: 5px 8px; border-radius: 6px; background: var(--fill); color: var(--bright); font-size: 12px; overflow-x: auto; white-space: nowrap; }
+.stack input:not([type=checkbox]) { width: 100%; height: 30px; margin-top: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--fill); color: var(--bright); font: inherit; }
+.stack label { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink); }
+.stack label input:not([type=checkbox]) { width: 90px; margin-top: 0; }
+.stack article[hidden] { display: none; }
+.stack .get { margin-right: 6px; }
+.stack .get:disabled { opacity: 0.45; cursor: default; }
 .stack .cmd button, .stack .get { margin-top: 6px; padding: 4px 10px; border-radius: 6px; background: var(--fill2); color: var(--ink); }
 #about li span:last-child { color: var(--faint); white-space: nowrap; }
 article footer .allow { color: var(--green); font-weight: 600; }
@@ -1360,14 +1366,56 @@ function command(text) {
   return row;
 }
 
+// An install or a download from the page, in two steps: first what would
+// run, then the name typed out before it starts.
+let confirming = false, stackFind = '';
+function setup(kind, name, more) {
+  confirming = true;
+  const done = () => { confirming = false; stackKey = ''; refresh(); };
+  more.replaceChildren(el('div', 'text', 'Checking.'));
+  api('/api/setup', { kind, name }).then((p) => {
+    const typed = el('input');
+    typed.placeholder = `Type ${name} to confirm`;
+    typed.setAttribute('aria-label', `Type ${name} to confirm`);
+    const go = el('button', 'get', kind === 'model' ? 'Download' : 'Install'), no = el('button', 'get', 'Cancel');
+    go.type = no.type = 'button';
+    go.disabled = true;
+    typed.oninput = () => { go.disabled = typed.value.trim() !== name; };
+    no.onclick = done;
+    go.onclick = () => api('/api/setup', { code: p.code, typed: typed.value }).then(done, (e) => { confirming = false; more.replaceChildren(el('div', 'text', e.message)); });
+    const facts = kind === 'model'
+      ? `A download of ${gb(p.bytes)}. You have ${gb(p.free)} free, and ${gb(p.free - p.bytes)} after it.` + (p.memory && p.bytes > p.memory * 0.7 ? ' It is large for the memory of this machine and may run slowly, if at all.' : '')
+      : 'It installs software on this machine from outside. vespol has not checked it.';
+    more.replaceChildren(el('div', 'text', facts), el('div', 'text', 'This is what runs:'), command(p.command), typed, go, no);
+    typed.focus();
+  }, (e) => { confirming = false; more.replaceChildren(el('div', 'text', e.message)); });
+}
+
 // What runs on this machine, and who does which job.
 function showStack() {
   const box = $('messages');
   if (!stack) { stackKey = ''; box.replaceChildren(el('div', 'empty', 'Looking at what runs on this machine.')); return; }
   const key = JSON.stringify(stack);
-  if (key === stackKey && box.firstChild && box.firstChild.className === 'stack') return;
+  const shown = box.firstChild && box.firstChild.className === 'stack';
+  if (key === stackKey && shown) return;
+  // Do not redraw under someone who is typing or confirming.
+  const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement);
+  if (shown && (confirming || typing)) return;
   stackKey = key;
   const s = stack, out = el('div', 'stack');
+  const find = el('input', 'find');
+  find.type = 'search';
+  find.placeholder = 'Search tools, models and settings';
+  find.setAttribute('aria-label', 'Search the stack');
+  find.value = stackFind;
+  const filter = () => {
+    stackFind = find.value;
+    const q = find.value.trim().toLowerCase();
+    for (const a of out.querySelectorAll('article')) a.hidden = !!q && !a.textContent.toLowerCase().includes(q);
+  };
+  find.oninput = filter;
+  out.append(find);
+  for (const j of s.jobs) out.append(el('div', 'note', `${j.what}: ${j.state === 'running' ? 'running now. This page shows when it ends' : j.state}.` + (j.state === 'failed' && j.tail ? ' ' + j.tail : '')));
   const card = (title, note, ...more) => {
     const item = el('article'), head = el('header');
     head.append(el('span', 'who agent', title));
@@ -1397,18 +1445,30 @@ function showStack() {
   const used = s.models.reduce((n, m) => n + m.bytes, 0);
   out.append(el('div', 'note', `${s.models.length} ${plural(s.models.length, 'model')} take ${gb(used)}.` + (s.disk_free != null ? ` ${gb(s.disk_free)} free on disk.` : '') + (s.memory ? ` ${gb(s.memory)} of memory.` : '')));
   for (const m of s.models) out.append(card(m.name, gb(m.bytes), el('div', 'text', [m.params, m.quant].filter(Boolean).join(' '))));
-  for (const [name, what] of s.suggested) {
+  const best = s.suggested.find((f) => f.best);
+  out.append(card('This machine', s.chip || '',
+    el('div', 'text', [s.cores && `${s.cores} cores`, s.memory && `${gb(s.memory)} of memory`, s.disk_free != null && `${gb(s.disk_free)} free on disk`].filter(Boolean).join(', ') + '.'),
+    el('div', 'text', best ? `The largest listed model that runs well here is ${best.name}.` + (best.here ? ' It is already here.' : '') : 'None of the listed models runs well with this much memory.'),
+    el('div', 'text', 'A rule of thumb: a model needs about 1.3 times its file size in memory.')));
+  const fitWord = { good: 'Runs well here', tight: 'Tight on memory', big: 'Too big for this memory', 'no room': 'Not enough disk' };
+  for (const f of s.suggested.filter((f) => !f.here)) {
     const more = el('div');
-    const get = el('button', 'get', 'How big is it?');
+    const get = el('button', 'get', 'Download');
     get.type = 'button';
-    get.onclick = () => {
-      get.disabled = true;
-      api('/api/size?model=' + encodeURIComponent(name)).then((z) => {
-        more.replaceChildren(el('div', 'text', `A download of ${gb(z.bytes)}.` + (z.free != null ? ` You have ${gb(z.free)} free.` : '') + ' It starts from your terminal, which asks you twice:'), command('vespol pull ' + name));
-      }, (e) => more.replaceChildren(el('div', 'text', e.message)));
-    };
+    get.disabled = f.fit === 'no room';
+    get.onclick = () => setup('model', f.name, more);
     more.append(get);
-    out.append(card(name, 'Not here', el('div', 'text', what), more));
+    out.append(card(f.name + (f.best ? ' (suggested)' : ''), `${gb(f.bytes)}, ${fitWord[f.fit]}`, el('div', 'text', f.what + '.'), more));
+  }
+  {
+    const more = el('div'), name = el('input');
+    name.placeholder = 'Such as qwen3:4b';
+    name.setAttribute('aria-label', 'A model name from the Ollama library');
+    const get = el('button', 'get', 'Look it up');
+    get.type = 'button';
+    get.onclick = () => name.value.trim() && setup('model', name.value.trim(), more);
+    more.append(name, get);
+    out.append(card('Another model', 'Ollama library', el('div', 'text', 'Any model from ollama.com/library, by name. You see its size before anything starts.'), more));
   }
 
   out.append(el('div', 'group', 'Tools'));
@@ -1419,8 +1479,52 @@ function showStack() {
     link.target = '_blank';
     link.rel = 'noreferrer noopener';
     const parts = [el('div', 'text', t.what), link];
-    if (!t.installed) parts.push(el('div', 'text', 'Install it from your terminal. It shows the command and asks you twice:'), command('vespol setup ' + t.name));
+    if (!t.installed && t.install) {
+      const more = el('div');
+      const get = el('button', 'get', 'Install');
+      get.type = 'button';
+      get.onclick = () => setup('tool', t.name, more);
+      more.append(get);
+      parts.push(more);
+    } else if (!t.installed) {
+      parts.push(el('div', 'text', 'Its project installs it with a script from the web. vespol does not run those for you. Read it first, then run it yourself:'), command(t.by_hand));
+    }
     out.append(card(t.name, state, ...parts));
+  }
+
+  out.append(el('div', 'group', 'Teaching your local model'));
+  {
+    const d = s.distill, result = el('div');
+    const field = (label, input) => { const row = el('label'); row.append(input, el('span', '', label)); return row; };
+    const check = (on) => { const box = el('input'); box.type = 'checkbox'; box.checked = on; return box; };
+    const days = el('input');
+    days.type = 'number'; days.min = 1; days.max = 3650; days.value = d.days;
+    const teacher = el('input');
+    teacher.placeholder = 'Claude Code, or a model such as qwen3-coder*';
+    teacher.value = d.teacher;
+    teacher.setAttribute('aria-label', 'Teacher model');
+    const all = check(d.all), fixes = check(d.corrections), answers = check(d.answers);
+    const send = (count) => {
+      result.replaceChildren(el('div', 'text', count ? 'Reading your sessions. Nothing is written.' : 'Saving.'));
+      api('/api/distill', { settings: { days: +days.value, teacher: teacher.value.trim(), all: all.checked, corrections: fixes.checked, answers: answers.checked }, count }).then((r) => {
+        if (!count) return result.replaceChildren(el('div', 'text', 'Saved. The export uses these from now on:'), command('vespol distill'));
+        result.replaceChildren(
+          el('div', 'text', `${r.examples} examples from ${r.sessions} sessions, about ${r.chars >= 4e6 ? (r.chars / 4e6).toFixed(1) + 'M' : Math.round(r.chars / 4000) + 'k'} tokens.`),
+          el('div', 'text', `Left out: ${r.failed} that failed, ${r.looped} that looped, ${r.too_long} too long, ${r.other_tools} with tools the student lacks, ${r.held_back} with a possible secret.`),
+          el('div', 'text', 'Saved. Write the files from your terminal:'), command('vespol distill'));
+      }, (e) => result.replaceChildren(el('div', 'text', e.message)));
+    };
+    const save = el('button', 'get', 'Save'), count = el('button', 'get', 'Save and count examples');
+    save.type = count.type = 'button';
+    save.onclick = () => send(false);
+    count.onclick = () => send(true);
+    out.append(card('What to learn from', 'Export settings',
+      el('div', 'text', 'Which of your sessions become training examples for a local model. Training itself stays a script you run.'),
+      field('days back', days), teacher,
+      field('Keep work that ended on a failed command', all),
+      field('Only where the second runner fixed what the first could not', fixes),
+      field('Questions and answers only, without the tool calls', answers),
+      save, count, result));
   }
 
   out.append(el('div', 'group', 'Goes well on top'));
