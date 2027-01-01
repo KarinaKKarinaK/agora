@@ -139,6 +139,59 @@ pub const CATALOGUE: [Known; 8] = [
     },
 ];
 
+/// Tools that stack well on top of vespol: name, what it adds, where it
+/// lives, and how it meets vespol. Links only. vespol installs none of them.
+pub const EXTRAS: [(&str, &str, &str, &str); 8] = [
+    (
+        "OpenRouter",
+        "One key for hundreds of hosted models, open ones included. A service, not open source",
+        "https://openrouter.ai",
+        "Add it as a provider in Pi or opencode. Its sessions show up as paid: price them with vespol rate",
+    ),
+    (
+        "LiteLLM",
+        "A gateway that puts many model APIs behind one address",
+        "https://github.com/BerriAI/litellm",
+        "Point Pi or opencode at it as a provider, and vespol reads their sessions as before",
+    ),
+    (
+        "mlx-lm",
+        "Runs and fine-tunes models on a Mac",
+        "https://github.com/ml-explore/mlx-lm",
+        "Trains on what vespol distill writes. The train.sh next to the data uses it",
+    ),
+    (
+        "Unsloth",
+        "Fine-tunes open models, on a GPU or a Mac",
+        "https://github.com/unslothai/unsloth",
+        "Reads the same train.jsonl that vespol distill writes",
+    ),
+    (
+        "promptfoo",
+        "Tests for prompts and agents, run from the command line",
+        "https://github.com/promptfoo/promptfoo",
+        "Make it the check: vespol check \"promptfoo eval\". Then vespol try is judged by your evals",
+    ),
+    (
+        "Langfuse",
+        "Traces and evals for model calls, self-hosted",
+        "https://github.com/langfuse/langfuse",
+        "For the calls inside your own app. vespol covers the coding agents around it",
+    ),
+    (
+        "ccusage",
+        "Cost of Claude Code sessions in dollars, from the same logs",
+        "https://github.com/ccusage/ccusage",
+        "A second opinion on vespol cost, with prices built in",
+    ),
+    (
+        "Open WebUI",
+        "A chat page for the models in Ollama",
+        "https://github.com/open-webui/open-webui",
+        "Talks to the same local models vespol gives jobs to",
+    ),
+];
+
 /// Models to start from. Any name Ollama knows works with `vespol pull`;
 /// the size is read from its registry before anything is downloaded.
 pub const MODELS: [(&str, &str); 4] = [
@@ -202,6 +255,8 @@ pub struct Stack {
     pub tools: Vec<Tool>,
     pub models: Vec<Model>,
     pub suggested: Vec<(String, String)>,
+    /// Tools that go well on top, as name, what, link and how it meets vespol.
+    pub extras: Vec<[&'static str; 4]>,
     pub runners: Vec<Runner>,
     pub roles: Vec<RoleView>,
     pub disk_free: Option<u64>,
@@ -694,6 +749,7 @@ impl Store {
                 .filter(|(name, _)| !have.contains(name))
                 .map(|(name, what)| (name.to_string(), what.to_string()))
                 .collect(),
+            extras: EXTRAS.iter().map(|(a, b, c, d)| [*a, *b, *c, *d]).collect(),
             runners: runners(&models),
             roles,
             disk_free: disk_free(),
