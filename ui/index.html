@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; font-src 'self'">
 <title>vespol</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230c0c0d'/%3E%3Cg transform='translate(50 50) scale(.72) translate(-50 -50)' fill='%23f4f5f6'%3E%3Cpath d='M22 10h14l14 14 14-14h14L50 38zM22 90h14l14-14 14 14h14L50 62zM10 22v14l14 14-14 14v14l28-28zM90 22v14L76 50l14 14v14L62 50z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -291,12 +291,21 @@ body { background: var(--bg); }
 [data-theme="navy"] { --grain-o: 0.16; }
 [data-theme="sand"] { --grain-o: 0.28; }
 .panel { border-radius: calc(10px * var(--k)); }
-.group, .tips, #stats, #themes, .first { font: 11.5px var(--sans); text-transform: none; letter-spacing: 0; }
+.group, .tips, #stats, #themes, .first, #sub, #status, article footer { font: 11px/1.6 var(--mono); text-transform: none; letter-spacing: 0.03em; }
 .group { color: var(--muted); }
-time { font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+time { font: 10.5px var(--mono); letter-spacing: 0.03em; }
 #needs, .send, #notify, #clear, #tabs, #tabs button, .looks button, #filter, #name, #trace { border-radius: calc(6px * var(--k)); }
 #tabs { border-radius: calc(8px * var(--k)); }
-h2 { font-size: 17px; font-weight: 500; letter-spacing: -0.015em; }
+h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.035em; }
+.brand b { font-size: 17px; font-weight: 800; letter-spacing: -0.045em; }
+#welcome h3 { font-size: 26px; font-weight: 800; letter-spacing: -0.045em; line-height: 1.1; margin-bottom: 8px; }
+#welcome p { font: 12px/1.6 var(--mono); letter-spacing: 0.03em; }
+.who, .text strong, .text h4, th, #about .use b { font-weight: 600; }
+/* Tabs stay on one line, and a count reads as a count. */
+#tabs { display: flex; }
+#tabs button { flex: 1; padding: 0 6px; white-space: nowrap; }
+.stack input.find { width: calc(100% - 36px); margin: 4px 18px 6px; }
+#tabs button i { margin-left: 5px; font: 10.5px var(--mono); font-style: normal; color: var(--faint); }
 .who.agent { color: var(--bright) !important; }
 #tabs button.on { color: var(--bright); }
 #stats .live { color: var(--muted); }
@@ -1588,14 +1597,15 @@ function showMessages(list) {
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count + tokensOf(selected)
     : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : todo ? 'What agents and people are working on. Add one in the box below' : own ? 'What runs on this machine, and who does which job' : count;
   $('clear').hidden = !selected;
-  const tab = (id, text) => {
+  const tab = (id, text, n) => {
     const button = el('button', mode === id && !selected ? 'on' : '', text);
+    if (n !== undefined) button.append(el('i', '', String(n)));
     button.type = 'button';
     button.onclick = () => setMode(id);
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), tab('tasks', `Tasks ${tasks.filter((t) => t.state !== 'done').length}`), tab('stack', 'Stack'), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+  $('tabs').replaceChildren(tab('waiting', 'Waiting', waiting.length === 200 ? '200+' : waiting.length), tab('all', 'All'), tab('trace', 'Trace'), tab('tasks', 'Tasks', tasks.filter((t) => t.state !== 'done').length), tab('stack', 'Stack'), ...(files.length || clash ? [tab('files', 'Files', files.length)] : []));
 
   if (own) {
     shown = '';
