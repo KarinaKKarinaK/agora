@@ -724,6 +724,10 @@ fn hits(pattern: &str, inside: &str, name: &str) -> bool {
 /// Whether a shell command runs one of the vespol commands that only the
 /// person may run. They ask at a terminal, and a terminal can be faked.
 fn own_only(command: &str) -> bool {
+    // The page's install and download steps, reached around the page.
+    if command.contains("/api/setup") {
+        return true;
+    }
     let mut words = command.split(|c: char| c.is_whitespace() || ";&|()".contains(c));
     while let Some(word) = words.next() {
         if word.rsplit('/').next() != Some("vespol") {
@@ -1084,5 +1088,16 @@ mod tests {
         );
         assert_eq!(describe(&json!({ "query": "x" })), r#"{"query":"x"}"#);
         assert_eq!(describe(&json!({ "command": "x".repeat(900) })).len(), 600);
+    }
+}
+
+#[cfg(test)]
+mod setup_guard {
+    #[test]
+    fn an_agent_may_not_call_the_install_steps_of_the_page() {
+        assert!(super::own_only(
+            "curl -d '{}' http://127.0.0.1:4747/api/setup"
+        ));
+        assert!(!super::own_only("curl http://127.0.0.1:4747/api/stack"));
     }
 }

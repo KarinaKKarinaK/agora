@@ -113,7 +113,7 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
         },
         (Method::Get, "/api/stack") => stack(store).and_then(json),
         // The page may hand a job to something that is already on this
-        // machine, by name. It cannot write a command, install or download.
+        // machine, by name. It cannot write a command.
         (Method::Post, "/api/stack") => json_body::<serde_json::Value>(req)
             .and_then(|v| {
                 store.pick_role(
@@ -128,6 +128,33 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             }),
             None => Err("model is required".into()),
         },
+        // An install or a download from the page takes two requests: one
+        // that says what would run and hands back a code, and one with that
+        // code and the name typed out. Only fixed lines from the catalogue
+        // and Ollama library models can be asked for.
+        (Method::Post, "/api/setup") => {
+            json_body::<serde_json::Value>(req).and_then(|v| match v["code"].as_str() {
+                Some(code) => crate::stack::start(code, v["typed"].as_str().unwrap_or(""))
+                    .and_then(|()| json(serde_json::json!({ "ok": true }))),
+                None => crate::stack::plan(
+                    v["kind"].as_str().unwrap_or(""),
+                    v["name"].as_str().unwrap_or(""),
+                )
+                .and_then(json),
+            })
+        }
+        (Method::Get, "/api/distill") => store.distill_settings().and_then(json),
+        (Method::Post, "/api/distill") => json_body::<serde_json::Value>(req).and_then(|v| {
+            let settings: crate::distill::Settings = serde_json::from_value(v["settings"].clone())?;
+            store.set_distill_settings(&settings)?;
+            if v["count"] == true {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64);
+                return json(crate::distill::count(store, &settings, now)?);
+            }
+            json(serde_json::json!({ "ok": true }))
+        }),
         (Method::Get, "/api/sorted") => store.sorted().and_then(json),
         (Method::Get, "/api/search") => store
             .search(
@@ -194,6 +221,8 @@ fn stack(store: &Store) -> Result<serde_json::Value> {
         .map_or(0, |d| d.as_millis() as i64);
     let mut stack = serde_json::to_value(store.stack()?)?;
     stack["tries"] = serde_json::to_value(store.tries(now - 30 * 86_400_000)?)?;
+    stack["jobs"] = serde_json::to_value(crate::stack::jobs())?;
+    stack["distill"] = serde_json::to_value(store.distill_settings()?)?;
     stack["costs"] = serde_json::to_value(store.costs(None, None)?)?;
     stack["mcp"] = crate::mcp::tools()
         .as_array()
