@@ -883,6 +883,25 @@ impl Store {
         self.set_role(role, runner, "")
     }
 
+    /// What happens when an agent tries what only the person decides:
+    /// "ask" hands the call to the person, "refuse" stops it, "allow" lets
+    /// it through.
+    pub fn guard_mode(&self) -> Result<String> {
+        Ok(self
+            .rules("", "own")?
+            .first()
+            .map_or_else(|| "ask".into(), |(mode, _)| mode.clone()))
+    }
+
+    pub fn set_guard_mode(&self, mode: &str) -> Result<()> {
+        if !["ask", "refuse", "allow"].contains(&mode) {
+            return Err("the guard is ask, refuse or allow".into());
+        }
+        self.conn
+            .execute("DELETE FROM rules WHERE folder = '' AND kind = 'own'", [])?;
+        self.add_rule("", "own", mode, "")
+    }
+
     /// Whether a local model read this waiting message as a question.
     pub fn set_asks(&self, message: i64, asks: bool) -> Result<()> {
         self.conn.execute(

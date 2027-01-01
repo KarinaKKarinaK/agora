@@ -270,13 +270,19 @@ impl Call<'_> {
         // Claude Code hands a note from before a tool call to the agent only
         // once the call is done. So the call is refused, with the reason.
         let refuse = before && self.tool == "claude" && !held.is_empty();
+        // Every reason is one the person may wave through: ask them.
+        let ask = refuse && held.iter().all(|r| r.starts_with(ASK));
         for reason in &held {
-            said.push_str(&format!("vespol: {reason}\n"));
+            said.push_str(&format!("vespol: {}\n", reason.trim_start_matches(ASK)));
         }
         if said.is_empty() {
             return Ok(());
         }
         let out = match self.event.as_str() {
+            _ if ask => json!({ "hookSpecificOutput": {
+                "hookEventName": self.event,
+                "permissionDecision": "ask",
+                "permissionDecisionReason": said } }),
             _ if refuse => json!({ "hookSpecificOutput": {
                 "hookEventName": self.event,
                 "permissionDecision": "deny",
@@ -488,12 +494,25 @@ impl Call<'_> {
             return Ok(None);
         };
         if own_only(command) {
-            return Ok(Some(
-                "installing tools, downloading models, choosing who runs what and starting \
-                 agents on tasks are for the user. Do not run `vespol setup`, `pull`, `use`, \
-                 `try`, `rate` or `distill`. Ask the user to run it."
-                    .into(),
-            ));
+            // What happens next is the person's choice: hand the call to
+            // them, refuse it, or let it through. See `vespol guard`.
+            match self.store.guard_mode()?.as_str() {
+                "allow" => {}
+                "ask" if self.tool == "claude" => {
+                    return Ok(Some(format!(
+                        "{ASK}this installs software, downloads a model, hands out a job or \
+                         starts an agent. vespol leaves that to you. Allow it only if you asked for it."
+                    )));
+                }
+                _ => {
+                    return Ok(Some(
+                        "installing tools, downloading models, choosing who runs what and \
+                         starting agents on tasks are for the user. Ask the user to run it, or \
+                         to change this with `vespol guard`."
+                            .into(),
+                    ));
+                }
+            }
         }
         for folder in self.cwd.ancestors() {
             for (pattern, _) in self.store.rules(&folder.to_string_lossy(), "block")? {
@@ -723,29 +742,36 @@ fn hits(pattern: &str, inside: &str, name: &str) -> bool {
 /// as one, so spacing does not get around it.
 /// Whether a shell command runs one of the vespol commands that only the
 /// person may run. They ask at a terminal, and a terminal can be faked.
+/// Marks a reason the person may wave through, so the call is handed to
+/// them and not refused.
+const ASK: &str = "\u{1}ask\u{1}";
+
 fn own_only(command: &str) -> bool {
-    // The page's install and download steps, reached around the page.
-    if command.contains("/api/setup") {
+    // The second of the page's two install steps, reached around the page.
+    // The first only says what would run, so it is left alone.
+    if command.contains("/api/setup") && command.contains("code") {
         return true;
     }
-    let mut words = command.split(|c: char| c.is_whitespace() || ";&|()".contains(c));
-    while let Some(word) = words.next() {
-        if word.rsplit('/').next() != Some("vespol") {
-            continue;
+    // Only where a command starts. Text that merely mentions one, as in a
+    // file being written, is left alone.
+    command.split(|c: char| ";&|()\n".contains(c)).any(|part| {
+        let mut words = part.split_whitespace().skip_while(|w| {
+            (w.contains('=') && !w.starts_with('-'))
+                || matches!(*w, "sudo" | "env" | "exec" | "command")
+        });
+        if words.next().and_then(|w| w.rsplit('/').next()) != Some("vespol") {
+            return false;
         }
         let mut next = words.next();
         if next == Some("--db") {
             words.next();
             next = words.next();
         }
-        if matches!(
+        matches!(
             next,
-            Some("setup" | "pull" | "use" | "try" | "rate" | "distill")
-        ) {
-            return true;
-        }
-    }
-    false
+            Some("setup" | "pull" | "use" | "try" | "rate" | "distill" | "guard")
+        )
+    })
 }
 
 #[cfg(test)]
@@ -1093,11 +1119,19 @@ mod tests {
 
 #[cfg(test)]
 mod setup_guard {
+    use super::own_only;
+
     #[test]
-    fn an_agent_may_not_call_the_install_steps_of_the_page() {
-        assert!(super::own_only(
-            "curl -d '{}' http://127.0.0.1:4747/api/setup"
-        ));
-        assert!(!super::own_only("curl http://127.0.0.1:4747/api/stack"));
+    fn only_a_real_command_or_the_second_install_step_is_guarded() {
+        let url = "http://127.0.0.1:4747/api/setup";
+        assert!(own_only(&format!("curl -d '{{\"code\":\"a\"}}' {url}")));
+        // Asking what would run starts nothing.
+        assert!(!own_only(&format!("curl -d '{{\"kind\":\"tool\"}}' {url}")));
+        assert!(!own_only("curl http://127.0.0.1:4747/api/stack"));
+        // Text that names a command is not a command.
+        let named = ["vespol", "pull", "qwen3:8b"].join(" ");
+        assert!(own_only(&named));
+        assert!(own_only(&format!("cd x && FOO=1 {named}")));
+        assert!(!own_only(&format!("echo 'Get it: {named}' > notes.md")));
     }
 }
