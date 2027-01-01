@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 330" width="1280" height="330" role="img" aria-label="Three findings vespol is built on. One owner per task cut duplicate pull requests from 12 of 42 runs to 3. An agent told only where a number was wrong fixed 0 of 35 errors, 33 with the values and 35 with a diagnosis. A student model trained on 100 solved examples solved 14.3 percent of SWE-bench Verified, and 40.2 percent with 5,016.">
+<g transform="translate(0.0 0)"><rect x="0.5" y="0.5" width="415.0" height="329" rx="18" fill="#0a0a0b" stroke="#fff" stroke-opacity="0.1"/>
+<text x="28" y="46" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">One owner per task</text>
+<text x="28" y="70" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">Runs with duplicate pull requests, out of 42</text>
+<text x="28" y="118" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">No owner</text>
+<rect x="178" y="104" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="104" width="48.0" height="20" rx="4" fill="#8fe388"/>
+<text x="236.0" y="119" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">12</text>
+<text x="28" y="156" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">One owner</text>
+<rect x="178" y="142" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="142" width="12.0" height="20" rx="4" fill="#8fe388"/>
+<text x="200.0" y="157" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">3</text>
+<line x1="28" y1="246" x2="388.0" y2="246" stroke="#fff" stroke-opacity="0.08"/>
+<text x="28" y="276" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#8fe388" fill-opacity="1" text-anchor="start">In vespol: claims that lapse, and stand by</text>
+<text x="28" y="300" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">Decentralized Agent Swarms, 2026</text>
+</g>
+<g transform="translate(432.0 0)"><rect x="0.5" y="0.5" width="415.0" height="329" rx="18" fill="#0a0a0b" stroke="#fff" stroke-opacity="0.1"/>
+<text x="28" y="46" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">Say the value, not only the flag</text>
+<text x="28" y="70" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">Errors an agent fixed, out of 35</text>
+<text x="28" y="118" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">Flag only</text>
+<rect x="178" y="104" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<text x="188.0" y="119" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">0</text>
+<text x="28" y="156" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">With the values</text>
+<rect x="178" y="142" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="142" width="158.4" height="20" rx="4" fill="#8fe388"/>
+<text x="346.4" y="157" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">33</text>
+<text x="28" y="194" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">With a diagnosis</text>
+<rect x="178" y="180" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="180" width="168.0" height="20" rx="4" fill="#8fe388"/>
+<text x="356.0" y="195" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">35</text>
+<line x1="28" y1="246" x2="388.0" y2="246" stroke="#fff" stroke-opacity="0.08"/>
+<text x="28" y="276" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#8fe388" fill-opacity="1" text-anchor="start">In vespol: a failing check hands back the values</text>
+<text x="28" y="300" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">From Flags to Fixes, 2026</text>
+</g>
+<g transform="translate(864.0 0)"><rect x="0.5" y="0.5" width="415.0" height="329" rx="18" fill="#0a0a0b" stroke="#fff" stroke-opacity="0.1"/>
+<text x="28" y="46" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">Solved work teaches the student</text>
+<text x="28" y="70" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">SWE-bench Verified, percent solved</text>
+<text x="28" y="118" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">100 examples</text>
+<rect x="178" y="104" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="104" width="24.0" height="20" rx="4" fill="#8fe388"/>
+<text x="212.024" y="119" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">14.3%</text>
+<text x="28" y="156" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">5,016 examples</text>
+<rect x="178" y="142" width="168.0" height="20" rx="4" fill="#fff" fill-opacity="0.05"/>
+<rect x="178" y="142" width="67.5" height="20" rx="4" fill="#8fe388"/>
+<text x="255.536" y="157" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#f4f5f6" fill-opacity="1" text-anchor="start">40.2%</text>
+<line x1="28" y1="246" x2="388.0" y2="246" stroke="#fff" stroke-opacity="0.08"/>
+<text x="28" y="276" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#8fe388" fill-opacity="1" text-anchor="start">In vespol: distill keeps work that ended well</text>
+<text x="28" y="300" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#868a91" fill-opacity="1" text-anchor="start">SWE-smith, 2025</text>
+</g>
+</svg>
