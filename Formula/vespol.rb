@@ -1,28 +1,28 @@
 class Vespol < Formula
   desc "One board for every AI coding agent you run"
   homepage "https://github.com/KarinaKKarinaK/vespol"
-  version "0.12.0"
+  version "0.12.1"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.0/vespol-aarch64-apple-darwin.tar.gz"
-      sha256 "9a29af775365288ab2931e8b72e316426c273c11c3f1f1cde9c51cf607281d7f"
+      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.1/vespol-aarch64-apple-darwin.tar.gz"
+      sha256 "291098465323fc5e1d5021ff82f084f93010d86c2e60b2b46bd695da6a995b7d"
     end
     on_intel do
-      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.0/vespol-x86_64-apple-darwin.tar.gz"
-      sha256 "71e8c6a5537572abf2025a0b1d4bcc0933e316b5f938eb38a633d8c767c3353c"
+      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.1/vespol-x86_64-apple-darwin.tar.gz"
+      sha256 "3d6cc9df60ddbcad49f3f9cddcc45c62c35f4f1ca01febdae46aea0515c4ea66"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.0/vespol-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "2bfe71198ea5c600905280556b856ae3b850fe9cde4ac86eecfd082e900dae0b"
+      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.1/vespol-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "a5e5ded71af09b4992b3609f5497bc0139093f7d78fe488333eed77d1b62e80a"
     end
     on_intel do
-      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.0/vespol-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "a38c4b92b72e8107627520e4a5379fcf783965012c2205d76d0660faeb6429cc"
+      url "https://github.com/KarinaKKarinaK/vespol/releases/download/v0.12.1/vespol-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "05233b5bffc365ad0d5712f88dbeea17ec0bf1fed7e81181e52799a66c9cd36a"
     end
   end
 
