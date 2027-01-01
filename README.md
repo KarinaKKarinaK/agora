@@ -262,7 +262,20 @@ The check you set for the folder is the judge, not a model. Each new try starts 
 | `vespol pull` | Lists models to start from, with the size of each. |
 | `vespol pull qwen3:8b` | Reads the size from Ollama's library first, shows it next to your free disk space, warns when the model is too big for your memory, and asks twice. Refuses when less than 5 GB would be left. |
 
-Both need a person at a terminal, so an agent cannot confirm for you. The map shows these commands with a copy button and never runs them. A project that only installs through a script piped into a shell is shown, not run.
+In the terminal both need a person at a keyboard, so an agent cannot confirm for you. A project that only installs through a script piped into a shell is shown, not run.
+
+### The Stack tab is a control board
+
+The same things work from the map, under **Stack**:
+
+- **Search** across tools, models and settings.
+- **This machine:** the chip, cores, memory and free disk, and the largest listed model that runs well here. The rule of thumb is that a model needs about 1.3 times its file size in memory. Under half of your memory it runs well, under three quarters it is tight.
+- **Install a tool or download a model.** The first click shows the exact command, and for a model its size next to your free disk. Then you type the name before it starts. Only the fixed install lines of the eight listed tools and models from Ollama's library can be started this way. The page cannot send a command of its own, and the hook stops an agent from calling these steps.
+- **Another model:** type any name from Ollama's library and see its size before anything starts.
+- **Who does what:** one menu per job.
+- **Export settings:** how many days back, which teacher, and what to keep. "Save and count examples" reads your sessions and says how many examples you would get, without writing anything. `vespol distill` then uses what you saved.
+
+With a helper model set, subagents also get a name from the job they were handed, so a row reads "Review HTTP Module for Security Vulnerabilities" where it used to read `subagent-a7958934`.
 
 ### Cost per model
 
