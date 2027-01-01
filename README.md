@@ -10,6 +10,15 @@ vespol is one board for every coding agent you run, the guard rails they do not 
 
 One binary. One SQLite file. No account, no cloud. Your sessions stay on your machine.
 
+[![ci](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml/badge.svg)](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml)
+[![release](https://github.com/KarinaKKarinaK/vespol/actions/workflows/release.yml/badge.svg)](https://github.com/KarinaKKarinaK/vespol/actions/workflows/release.yml)
+[![version](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=version&color=8fe388)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
+[![license](https://img.shields.io/github/license/KarinaKKarinaK/vespol?color=8fe388)](LICENSE)
+[![rust](https://img.shields.io/badge/rust-2024-8fe388?logo=rust&logoColor=white)](Cargo.toml)
+[![platforms](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-8fe388)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
+[![MCP](https://img.shields.io/badge/speaks-MCP-8fe388)](docs/reference.md)
+[![local first](https://img.shields.io/badge/local-no%20account-8fe388)](docs/limits.md)
+
 </div>
 
 ```sh
@@ -288,7 +297,9 @@ What it does with the findings of the studies below:
 - **Whole sessions held out.** Every tenth session goes to `valid.jsonl` whole, so the student is tested on work it has not seen part of.
 - **A teacher without terms.** `--teacher 'qwen3-coder*'` learns from a larger local model instead of a paid one.
 
-vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. Check the terms of your paid plan before you train on its answers. Anthropic says [its terms do not allow using outputs to train models that compete with its own](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model), and other providers have rules of their own. `--teacher` with a local model avoids the question. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
+vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. One real run, as a check of the data and not of the result: 120 steps of `mlx_lm.lora` on those examples with a 0.6B model took 78 seconds on a laptop, and the loss on held-back sessions fell from 2.32 to 1.41. A model that small, trained that briefly, did not come out usable. Start from a coder model of a few billion parameters and train for longer.
+
+Check the terms of your paid plan before you train on its answers. Anthropic says [its terms do not allow using outputs to train models that compete with its own](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model), and other providers have rules of their own. `--teacher` with a local model avoids the question. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
 
 | In vespol | What the study found |
 | --- | --- |
@@ -565,7 +576,7 @@ vespol reproduces none of these experiments. Numbers quoted from them are theirs
 
 ## Roadmap
 
-- Run `train.sh` end to end and score the student against the model it replaced.
+- Train a student that is good enough to take the `tasks` job, and score it against the model it replaced.
 - Read aider and goose sessions. Follow Cursor and Gemini CLI sessions.
 - Run the Codex hooks live.
 - Changes and undo on the map.
