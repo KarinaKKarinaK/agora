@@ -186,6 +186,8 @@ enum Cmd {
     },
     /// Write a training set from your paid sessions, to fine-tune a local model on. Stays on this machine
     Distill {
+        /// on, off or status. On refreshes the export once a day while the board runs
+        state: Option<String>,
         /// How far back to go [default: 90, or what you set on the Stack tab]
         #[arg(long)]
         days: Option<i64>,
@@ -205,6 +207,8 @@ enum Cmd {
         #[arg(long)]
         answers: bool,
     },
+    /// What happens when an agent tries to install, download, hand out jobs or start agents: ask, refuse or allow
+    Guard { mode: Option<String> },
     /// Have the local helper model title sessions, sum up where they stopped and sort your inbox, now
     Tidy,
     /// What agents can do through MCP. With a name, call that tool yourself: vespol tools cost
@@ -857,6 +861,11 @@ fn run() -> Result<()> {
         Some(Cmd::Try { id, tries }) => local::try_task(&store, id, tries)?,
         Some(Cmd::Tidy) => local::tidy(&store)?,
         Some(Cmd::Distill {
+            state: Some(state), ..
+        }) => local::learning(&store, &state)?,
+        Some(Cmd::Guard { mode }) => local::guard(&store, mode.as_deref())?,
+        Some(Cmd::Distill {
+            state: None,
             days,
             out,
             teacher,
@@ -875,6 +884,7 @@ fn run() -> Result<()> {
                 &out.unwrap_or_else(|| home().join(".vespol").join("distill")),
                 answers || saved.answers,
                 saved.options(now_ms()),
+                false,
             )?
         }
         Some(Cmd::Tools { name, args }) => local::tools(&store, name.as_deref(), args.as_deref())?,
@@ -1913,6 +1923,21 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
                 }
                 if opencode.exists() {
                     let _ = vespol::opencode::sync(&store, &opencode, &mut seen_opencode);
+                }
+                // With learning on, the export is refreshed once a day.
+                if let Ok(saved) = store.distill_settings()
+                    && saved.enabled
+                    && now_ms() - store.mark("distill", "last").unwrap_or(0) > 86_400_000
+                {
+                    let _ = local::distill(
+                        &store,
+                        &home().join(".vespol").join("distill"),
+                        saved.answers,
+                        saved.options(now_ms()),
+                        true,
+                    );
+                    // Also after a failed or empty round, so it is not tried every ten seconds.
+                    let _ = store.set_mark("distill", "last", now_ms());
                 }
                 // A few small jobs for the local helper, if the person set one.
                 let _ = vespol::stack::help(&store, now_ms(), 3);

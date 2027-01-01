@@ -56,95 +56,336 @@ pub fn show(store: &Store, json: bool) -> Result<()> {
         println!("{all}");
         return Ok(());
     }
-    println!("{}", paint(BOLD, "Your stack"));
+    let facts: Vec<String> = [
+        s.chip.clone(),
+        (s.cores > 0).then(|| format!("{} cores", s.cores)),
+        s.memory.map(|m| format!("{} memory", size(m))),
+        s.disk_free.map(|f| format!("{} free", size(f))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     println!();
-    for (title, runtime) in [("Runs models", true), ("Coding tools", false)] {
-        for (i, t) in s.tools.iter().filter(|t| t.runtime == runtime).enumerate() {
-            let state = match (t.installed, t.running) {
-                (true, Some(true)) => paint(GREEN, "running"),
-                (true, Some(false)) => "installed, not running".into(),
-                (true, None) => paint(GREEN, "installed"),
-                (false, _) => paint(DIM, &format!("not installed   vespol setup {}", t.name)),
-            };
-            println!(
-                "  {:<14} {:<11} {state}",
-                if i == 0 { title } else { "" },
-                t.name
-            );
-        }
-    }
-    println!();
-    if s.models.is_empty() {
-        println!(
-            "  No local models yet. See what you can get: {}",
-            paint(BOLD, "vespol pull")
-        );
-    }
-    for (i, m) in s.models.iter().enumerate() {
-        println!(
-            "  {:<14} {:<44} {:>7}  {}",
-            if i == 0 { "Local models" } else { "" },
-            m.name,
-            size(m.bytes),
-            paint(DIM, &format!("{} {}", m.params, m.quant))
-        );
-    }
-    let all: u64 = s.models.iter().map(|m| m.bytes).sum();
-    let mut facts = Vec::new();
-    if all > 0 {
-        facts.push(format!("Models take {}", size(all)));
-    }
-    if let Some(free) = s.disk_free {
-        facts.push(format!("{} free on disk", size(free)));
-    }
-    if let Some(memory) = s.memory {
-        facts.push(format!("{} of memory", size(memory)));
-    }
-    println!("  {}", paint(DIM, &format!("{}.", facts.join(". "))));
-    if let Some(best) = s.suggested.iter().find(|f| f.best) {
-        let chip = s.chip.clone().unwrap_or_else(|| "This machine".into());
-        let state = if best.here {
-            "It is here".into()
-        } else {
-            format!("Get it: vespol pull {}", best.name)
+    println!(
+        "{} {}  {}",
+        paint(CYAN, "▍"),
+        paint(BOLD, "Your stack"),
+        paint(DIM, &facts.join(" · "))
+    );
+
+    head("Tools");
+    for t in &s.tools {
+        let (mark, state) = match (t.installed, t.running) {
+            (true, Some(true)) => (dot(GREEN), paint(GREEN, "running")),
+            (true, Some(false)) => (dot(YELLOW), paint(YELLOW, "not running")),
+            (true, None) => (dot(GREEN), "installed".to_string()),
+            (false, _) => (paint(DIM, "○"), paint(DIM, "not installed")),
         };
+        let hint = if t.installed {
+            String::new()
+        } else {
+            paint(DIM, &format!("vespol setup {}", t.name))
+        };
+        println!(
+            "  {mark} {:<11} {} {hint}",
+            t.name,
+            pad(&state, "not installed".len())
+        );
+    }
+
+    head("Local models");
+    if s.models.is_empty() {
+        println!("  None yet. See what fits: {}", paint(BOLD, "vespol pull"));
+    }
+    let best = s.suggested.iter().find(|f| f.best).map(|f| f.name.clone());
+    let width = s
+        .models
+        .iter()
+        .map(|m| m.name.len())
+        .max()
+        .unwrap_or(0)
+        .min(44);
+    for m in &s.models {
+        // The same rule of thumb as the suggestion: 1.3 times the file.
+        let share = s.memory.map(|all| m.bytes as f64 * 1.3 / all as f64);
+        let (code, word) = match share {
+            Some(x) if x <= 0.5 => (GREEN, "runs well"),
+            Some(x) if x <= 0.75 => (YELLOW, "tight"),
+            Some(_) => (RED, "too big"),
+            None => (DIM, ""),
+        };
+        let star = if best.as_deref() == Some(m.name.as_str()) {
+            paint(GREEN, "  best fit")
+        } else {
+            String::new()
+        };
+        println!(
+            "  {:<width$} {:>7}  {} {}{star}",
+            if m.name.len() > width {
+                format!("{}\u{2026}", &m.name[..width - 1])
+            } else {
+                m.name.clone()
+            },
+            size(m.bytes),
+            bar(share.unwrap_or(0.0), code),
+            paint(code, word),
+        );
+    }
+    if let Some(best) = s.suggested.iter().find(|f| f.best && !f.here) {
         println!(
             "  {}",
             paint(
                 DIM,
                 &format!(
-                    "{chip}, {} cores. The largest listed model that runs well here: {}. {state}.",
-                    s.cores, best.name
+                    "The largest listed model that runs well here: {}. Get it: vespol pull {}",
+                    best.name, best.name
                 )
             )
         );
     }
-    println!();
-    println!("  {}", paint(BOLD, "Who does what"));
+    println!(
+        "  {}",
+        paint(DIM, "The bar is the share of memory a model needs.")
+    );
+
+    head("Who does what");
     for r in &s.roles {
         let who = match (&r.runner, r.local) {
-            (Some(runner), Some(true)) => format!("{runner:<34} {}", paint(GREEN, "local, free")),
-            (Some(runner), _) => format!("{runner:<34} paid"),
+            (Some(runner), Some(true)) => {
+                format!(
+                    "{runner:<30} {} {}",
+                    dot(GREEN),
+                    paint(GREEN, "local, free")
+                )
+            }
+            (Some(runner), _) => format!("{runner:<30} {} {}", dot(YELLOW), paint(YELLOW, "paid")),
             (None, _) => paint(DIM, "not set"),
         };
-        println!("    {:<9} {who}", r.role);
-        println!("    {:<9} {}", "", paint(DIM, &r.what));
+        println!("  {:<9} {who}", paint(BOLD, &format!("{:<9}", r.role)));
+        println!("  {:<9} {}", "", paint(DIM, &r.what));
     }
-    println!();
-    for t in &tries {
+    println!("  {}", paint(DIM, "Change it: vespol use ROLE RUNNER"));
+
+    head("Learning");
+    let learn = store.distill_settings()?;
+    let (examples, last) = (
+        store.mark("distill", "examples")?,
+        store.mark("distill", "last")?,
+    );
+    if learn.enabled {
         println!(
-            "  Past 30 days: {} passed the check on {} of {} tries.",
-            t.runner,
-            t.passed,
-            t.passed + t.failed
+            "  {} {}  The export is refreshed once a day while the board runs.",
+            dot(GREEN),
+            paint(GREEN, "on")
+        );
+    } else {
+        println!(
+            "  {} {}  Nothing is collected. Turn it on: {}",
+            paint(DIM, "○"),
+            paint(DIM, "off"),
+            paint(BOLD, "vespol distill on")
         );
     }
+    if last > 0 {
+        let hours = (now_ms() - last) / 3_600_000;
+        let when = if hours < 1 {
+            "under an hour ago".into()
+        } else {
+            format!("{hours} h ago")
+        };
+        println!("  {examples} examples in the last export, {when}.");
+        if examples > 0 {
+            println!(
+                "  {}",
+                paint(DIM, "Train on them: sh ~/.vespol/distill/train.sh")
+            );
+        }
+    }
+
+    head("Guard");
+    let (code, what) = match store.guard_mode()?.as_str() {
+        "allow" => (
+            RED,
+            "Agents may install, download, hand out jobs and start agents.",
+        ),
+        "refuse" => (
+            GREEN,
+            "An agent that tries to install, download or start agents is refused.",
+        ),
+        _ => (
+            YELLOW,
+            "An agent that tries to install, download or start agents is handed to you.",
+        ),
+    };
+    println!("  {} {what}", paint(code, &store.guard_mode()?));
+    println!(
+        "  {}",
+        paint(DIM, "Change it: vespol guard ask, refuse or allow")
+    );
+
+    if !tries.is_empty() {
+        head("Score, past 30 days");
+    }
+    for t in &tries {
+        let all = t.passed + t.failed;
+        let share = if all > 0 {
+            t.passed as f64 / all as f64
+        } else {
+            0.0
+        };
+        println!(
+            "  {:<30} {} {} of {} checks passed",
+            t.runner,
+            bar(share, GREEN),
+            t.passed,
+            all
+        );
+    }
+    println!();
+    println!(
+        "  {}",
+        paint(DIM, "The same board with buttons: vespol open, then Stack.")
+    );
+    Ok(())
+}
+
+const CYAN: &str = "1;36";
+const YELLOW: &str = "33";
+const RED: &str = "31";
+
+/// A section title.
+fn head(title: &str) {
+    println!();
+    println!("{} {}", paint(CYAN, "▍"), paint(BOLD, title));
+}
+
+fn dot(code: &str) -> String {
+    paint(code, "●")
+}
+
+/// Ten cells, filled by a share from 0 to 1.
+fn bar(share: f64, code: &str) -> String {
+    let full = (share.clamp(0.0, 1.0) * 10.0).round() as usize;
+    format!(
+        "{}{}",
+        paint(code, &"█".repeat(full)),
+        paint(DIM, &"░".repeat(10 - full))
+    )
+}
+
+/// Pad painted text by what shows, not by its colour codes.
+fn pad(text: &str, width: usize) -> String {
+    let mut shown = 0;
+    let mut inside = false;
+    for c in text.chars() {
+        match (inside, c) {
+            (false, '\x1b') => inside = true,
+            (true, 'm') => inside = false,
+            (false, _) => shown += 1,
+            _ => {}
+        }
+    }
+    format!("{text}{}", " ".repeat(width.saturating_sub(shown)))
+}
+
+/// Turn the daily export on or off, or say where it stands.
+pub fn learning(store: &Store, state: &str) -> Result<()> {
+    let mut saved = store.distill_settings()?;
+    match state {
+        "on" => saved.enabled = true,
+        "off" => saved.enabled = false,
+        "status" => {}
+        _ => return Err("say on, off or status. For one export now, run it without a word".into()),
+    }
+    store.set_distill_settings(&saved)?;
+    let last = store.mark("distill", "last")?;
+    if saved.enabled {
+        println!("{} Learning is {}.", dot(GREEN), paint(GREEN, "on"));
+        println!(
+            "  While the board runs, your sessions from the past {} days are exported once a day",
+            saved.days
+        );
+        println!(
+            "  to ~/.vespol/distill. Nothing leaves this machine, and nothing is trained for you."
+        );
+    } else {
+        println!("{} Learning is {}.", paint(DIM, "○"), paint(BOLD, "off"));
+        println!("  Nothing is collected. An export you already made stays where it is.");
+    }
+    if last > 0 {
+        println!(
+            "  The last export holds {} examples.",
+            store.mark("distill", "examples")?
+        );
+    }
+    println!();
+    println!("  {}", paint(BOLD, "The three steps"));
+    println!("  1  vespol distill on            collect, once a day");
+    println!("  2  sh ~/.vespol/distill/train.sh    train a student, when you choose");
+    println!("  3  vespol use tasks ollama:NAME     give the student the first try");
     println!(
         "  {}",
         paint(
             DIM,
-            "Change who does what: vespol use ROLE RUNNER. Or on the map, under Stack."
+            "What is kept and how far back: vespol open, then Stack. Off again: vespol distill off"
         )
+    );
+    Ok(())
+}
+
+/// What happens when an agent tries what only the person decides.
+pub fn guard(store: &Store, mode: Option<&str>) -> Result<()> {
+    let now = store.guard_mode()?;
+    let rank = |m: &str| ["refuse", "ask", "allow"].iter().position(|x| *x == m);
+    if let Some(mode) = mode {
+        let (Some(new), Some(old)) = (rank(mode), rank(&now)) else {
+            return Err("the guard is ask, refuse or allow".into());
+        };
+        // Tightening is free. Loosening is yours to confirm, at a terminal.
+        if new > old && !sure(&format!("Loosen the guard from {now} to {mode}?"))? {
+            println!("Nothing changed.");
+            return Ok(());
+        }
+        store.set_guard_mode(mode)?;
+    }
+    let now = store.guard_mode()?;
+    println!(
+        "{}",
+        paint(
+            BOLD,
+            "When an agent tries to install, download, hand out jobs or start agents"
+        )
+    );
+    for (name, code, what) in [
+        (
+            "ask",
+            YELLOW,
+            "The call is handed to you, and runs only if you allow it. Claude Code only: other tools are refused.",
+        ),
+        (
+            "refuse",
+            GREEN,
+            "The call is stopped, and the agent is told to ask you.",
+        ),
+        (
+            "allow",
+            RED,
+            "The call runs. Your other guards still apply.",
+        ),
+    ] {
+        let mark = if name == now {
+            dot(code)
+        } else {
+            paint(DIM, "○")
+        };
+        println!(
+            "  {mark} {} {what}",
+            paint(if name == now { code } else { DIM }, &format!("{name:<7}"))
+        );
+    }
+    println!(
+        "  {}",
+        paint(DIM, "Change it: vespol guard ask, refuse or allow")
     );
     Ok(())
 }
@@ -625,6 +866,7 @@ pub fn distill(
     out: &Path,
     answers: bool,
     opt: vespol::distill::steps::Options,
+    quiet: bool,
 ) -> Result<()> {
     let home = crate::home();
     let (examples, set) = if answers {
@@ -645,6 +887,11 @@ pub fn distill(
         (set.looped, "made the same call three times"),
         (set.held_back, "may hold a key or a password"),
     ];
+    store.set_mark("distill", "examples", examples.len() as i64)?;
+    store.set_mark("distill", "last", now_ms())?;
+    if examples.is_empty() && quiet {
+        return Ok(());
+    }
     if examples.is_empty() {
         println!("Nothing to learn from in that time.");
         for (n, why) in left_out.iter().filter(|(n, _)| *n > 0) {
@@ -671,6 +918,9 @@ pub fn distill(
         out.join("train.sh"),
         TRAIN.replace("DATA", &out.to_string_lossy()),
     )?;
+    if quiet {
+        return Ok(());
+    }
     println!(
         "{} examples from {} sessions, about {} tokens, in {}",
         set.examples,

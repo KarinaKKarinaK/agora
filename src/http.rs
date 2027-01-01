@@ -223,6 +223,11 @@ fn stack(store: &Store) -> Result<serde_json::Value> {
     stack["tries"] = serde_json::to_value(store.tries(now - 30 * 86_400_000)?)?;
     stack["jobs"] = serde_json::to_value(crate::stack::jobs())?;
     stack["distill"] = serde_json::to_value(store.distill_settings()?)?;
+    stack["learning"] = serde_json::json!({
+        "examples": store.mark("distill", "examples")?,
+        "last": store.mark("distill", "last")?,
+    });
+    stack["guard"] = store.guard_mode()?.into();
     stack["costs"] = serde_json::to_value(store.costs(None, None)?)?;
     stack["mcp"] = crate::mcp::tools()
         .as_array()

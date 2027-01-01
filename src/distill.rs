@@ -92,6 +92,9 @@ pub fn secret(text: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// On: the board refreshes the export once a day while it runs. Off:
+    /// nothing is written unless you run `vespol distill` yourself.
+    pub enabled: bool,
     pub days: i64,
     /// A model pattern such as `qwen3-coder*`. Empty means Claude Code.
     pub teacher: String,
@@ -103,6 +106,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            enabled: false,
             days: 90,
             teacher: String::new(),
             all: false,
