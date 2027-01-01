@@ -213,7 +213,7 @@ pub fn pull(model: Option<&str>) -> Result<()> {
         let have = stack::local_models();
         println!("{}", paint(BOLD, "Models to start from"));
         println!();
-        for (name, what) in MODELS {
+        for (name, what, _) in MODELS {
             let state = match have.iter().find(|m| m.name == name) {
                 Some(m) => paint(GREEN, &format!("here, {}", size(m.bytes))),
                 None => match stack::download_size(name) {
