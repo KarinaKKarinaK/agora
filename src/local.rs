@@ -868,6 +868,17 @@ pub fn try_task(store: &Store, id: i64, tries: u32) -> Result<()> {
     for (role, _) in &plan {
         agent(role, "")?;
     }
+    // Codex stops at once outside a git repository, which would read as a
+    // failed check.
+    let in_git = || {
+        Command::new("git")
+            .args(["rev-parse", "--git-dir"])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if plan.iter().any(|(role, _)| role.runner == "codex") && !in_git() {
+        return Err("codex only works inside a git repository. Run `git init` here, or give the job to another runner with `vespol use`".into());
+    }
     let runners: Vec<&str> = plan.iter().map(|(role, _)| role.runner.as_str()).collect();
     println!("Task #{id}, as it stands on the board:");
     println!("  {}", paint(BOLD, &task.title));
