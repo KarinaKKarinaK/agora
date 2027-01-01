@@ -234,11 +234,16 @@ pub fn show(store: &Store, json: bool) -> Result<()> {
             0.0
         };
         println!(
-            "  {:<30} {} {} of {} checks passed",
+            "  {:<30} {} {} of {} checks passed{}",
             t.runner,
             bar(share, GREEN),
             t.passed,
-            all
+            all,
+            if t.seconds > 0 {
+                paint(DIM, &format!(", {} s a try", t.seconds))
+            } else {
+                String::new()
+            }
         );
     }
     println!();
@@ -756,6 +761,36 @@ pub fn cost(store: &Store, board: Option<&str>, limit: usize, rates: Option<&str
             )
         );
     }
+    let paid = || costs.iter().filter(|c| !c.local);
+    let (read, cached): (i64, i64) = paid().fold((0, 0), |(r, c), x| (r + x.fresh, c + x.cached));
+    if read + cached > 100_000 {
+        println!(
+            "{}",
+            paint(
+                DIM,
+                &format!(
+                    "{}% of what paid models read came from their prompt cache, which is billed at a fraction.",
+                    cached * 100 / (read + cached)
+                )
+            )
+        );
+        // A long session that reuses little pays full price again and again.
+        let cold = paid()
+            .filter(|c| c.fresh + c.cached > 200_000 && c.cached * 2 < c.fresh + c.cached)
+            .count();
+        if cold > 0 {
+            println!(
+                "{}",
+                paint(
+                    DIM,
+                    &format!(
+                        "{cold} long {} reused under half of it. Changing the model, the tools or the start of the prompt mid-session resets the cache.",
+                        if cold == 1 { "session" } else { "sessions" }
+                    )
+                )
+            );
+        }
+    }
     if priced && costs.iter().any(|c| c.dollars.is_none()) {
         println!(
             "{}",
@@ -1105,7 +1140,7 @@ pub fn brief(title: &str, check: &str, failed: &str, passed_on: bool) -> String 
 /// Cheap first, paid on failure: the runner with the `tasks` job tries, the
 /// folder's check decides, and after `tries` failures the `escalate` runner
 /// gets the task with the failing test and its values attached.
-pub fn try_task(store: &Store, id: i64, tries: u32) -> Result<()> {
+pub fn try_task(store: &Store, id: i64, tries: u32, every: bool) -> Result<()> {
     let task = store.task(id)?;
     if task.state == "done" {
         return Err(format!("#{id} is already done").into());
@@ -1159,6 +1194,28 @@ pub fn try_task(store: &Store, id: i64, tries: u32) -> Result<()> {
     let mut failed = String::new();
     let mut story = Vec::new();
     for (step, (role, times)) in plan.iter().enumerate() {
+        // A first runner that rarely passes costs time and gains nothing,
+        // so the task goes straight to the next one. Its record decides.
+        if !every
+            && step + 1 < plan.len()
+            && let Some((passed, all)) = store.rarely_passes(&role.runner)?
+        {
+            println!(
+                "{}",
+                paint(
+                    DIM,
+                    &format!(
+                        "Skipping {}: it passed {passed} of its last {all} checks. Give it a try anyway: --all",
+                        role.runner
+                    )
+                )
+            );
+            story.push(format!(
+                "{} was skipped, having passed {passed} of its last {all} checks",
+                role.runner
+            ));
+            continue;
+        }
         for n in 1..=*times {
             println!(
                 "{}",
@@ -1169,6 +1226,7 @@ pub fn try_task(store: &Store, id: i64, tries: u32) -> Result<()> {
             );
             store.move_task(id, "doing", Some(&role.runner))?;
             let prompt = brief(&task.title, &check, &failed, step > 0);
+            let started = std::time::Instant::now();
             let finished = match work(role, &prompt, &folder) {
                 Ok(finished) => finished,
                 Err(e) => {
@@ -1178,7 +1236,13 @@ pub fn try_task(store: &Store, id: i64, tries: u32) -> Result<()> {
             };
             let (passed, output) =
                 crate::hooks::run_check(&check, &folder, Duration::from_secs(600));
-            store.add_try(id, &role.runner, passed, now_ms())?;
+            store.add_try(
+                id,
+                &role.runner,
+                passed,
+                started.elapsed().as_millis() as i64,
+                now_ms(),
+            )?;
             if passed {
                 store.move_task(id, "done", Some(&role.runner))?;
                 story.push(format!("{} passed the check on try {n}", role.runner));

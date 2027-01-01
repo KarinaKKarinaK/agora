@@ -178,6 +178,9 @@ enum Cmd {
     },
     /// Cheap first, paid on failure: the `tasks` runner tries a task, the folder's check decides, then `escalate` gets it
     Try {
+        /// Give every runner its tries, also one whose record says it rarely passes
+        #[arg(long)]
+        all: bool,
         /// The task id
         id: i64,
         /// How often the first runner may try before the task moves on
@@ -858,7 +861,7 @@ fn run() -> Result<()> {
             rates,
             off,
         }) => local::rate(&store, pattern.as_deref(), rates.as_deref(), off)?,
-        Some(Cmd::Try { id, tries }) => local::try_task(&store, id, tries)?,
+        Some(Cmd::Try { id, tries, all }) => local::try_task(&store, id, tries, all)?,
         Some(Cmd::Tidy) => local::tidy(&store)?,
         Some(Cmd::Distill {
             state: Some(state), ..
