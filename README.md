@@ -313,6 +313,22 @@ $ vespol cost
 
 vespol ships no prices, because they change. Set your own per model. A local model is always free.
 
+### Less cost, less waiting
+
+Five small things, each from a measured result. None of them asks a model to judge anything.
+
+| In vespol | What it saves | Where it comes from |
+| --- | --- | --- |
+| **Cheap first, paid on failure.** `vespol try` starts with the local model and hands on only when your check fails. | Paid tokens for work a free model could do. | FrugalGPT's cascade matched the best single model at up to 98% less cost. |
+| **Your check is the verifier.** The hand-on is decided by your tests, not by the small model's confidence in itself. | Wrong answers waved through. | AutoMix routes on a small model checking itself, notes that such checks are noisy, and still cut cost by over 50%. A real test is the less noisy signal. |
+| **A runner that rarely passes is skipped.** With five or more of its last ten tries on record and under one in five passed, the task goes straight to the next runner. `--all` gives it a try anyway. | The minutes a hopeless first try takes. | RouteLLM and Hybrid LLM send a request to the small or the large model by what is known beforehand: over 2 times cheaper, and up to 40% fewer calls to the large model. vespol uses the plainest signal there is, the runner's own record on your tasks. |
+| **The same small job twice is answered once.** `offload` keeps answers for a week and returns an exact repeat at once. | A model call. On the test machine: 2.05 s the first time, 0.00 s the second. | Reusing a stored answer is one of the cost strategies FrugalGPT lists. |
+| **Cache reuse is shown.** `vespol cost` says what share of paid input came from the prompt cache, and counts long sessions that reused under half. | Full price paid again and again. | "Don't Break the Cache" measured cost and time-to-first-token falling in step with cache reuse, and found that dynamic content early in the prompt breaks it. |
+
+Two smaller ones: the helper model stays loaded for 15 minutes after a job, so the next title or summary does not wait for it to load, and `vespol stack` shows what a try takes per runner, next to how often it passes.
+
+The share of cache hits is not the whole bill. One study of an agent in production found 89.9% of prompt tokens served from cache, while cache writes, 9.3% of tokens, made up 54 to 68% of input spend. vespol does not split writes out yet, so read the share as a hint.
+
 ### A local model that learns from the paid one
 
 The paid model is the teacher and a small local one is the student. `vespol distill` reads your Claude Code sessions and writes a training set of what the teacher did: each request with its tool calls, their results and the final answer.
@@ -619,6 +635,13 @@ Every paper read while building vespol, and what came of it. Titles and authors 
 - Tianneng Shi et al. *Progent: Securing AI Agents with Privilege Control.* 2025. [arXiv:2504.11703](https://arxiv.org/abs/2504.11703). Behind loosening the guard only with your approval.
 - Luca Beurer-Kellner et al. *Design Patterns for Securing LLM Agents against Prompt Injections.* 2025. [arXiv:2506.08837](https://arxiv.org/abs/2506.08837). Behind a page that can only pick from a fixed list of installs.
 - Edoardo Debenedetti et al. *AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents.* 2024. [arXiv:2406.13352](https://arxiv.org/abs/2406.13352). Behind treating message bodies as text and never as instructions.
+
+- Lingjiao Chen, Matei Zaharia, James Zou. *FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance.* 2023. [arXiv:2305.05176](https://arxiv.org/abs/2305.05176). Behind cheap first and paid on failure, and answering a repeated small job from the board.
+- Pranjal Aggarwal et al. *AutoMix: Automatically Mixing Language Models.* 2023. [arXiv:2310.12963](https://arxiv.org/abs/2310.12963). Behind checking the small model's work before handing on, here with your own test.
+- Isaac Ong et al. *RouteLLM: Learning to Route LLMs with Preference Data.* 2024. [arXiv:2406.18665](https://arxiv.org/abs/2406.18665). Behind skipping a runner by what is known before the try.
+- Dujian Ding et al. *Hybrid LLM: Cost-Efficient and Quality-Aware Query Routing.* 2024. [arXiv:2404.14618](https://arxiv.org/abs/2404.14618). Behind the same skip.
+- Elias Lumer et al. *Don't Break the Cache: An Evaluation of Prompt Caching for Long-Horizon Agentic Tasks.* 2026. [arXiv:2601.06007](https://arxiv.org/abs/2601.06007). Behind showing cache reuse in `vespol cost`.
+- Bing Dai et al. *Frames: The Prompt Cache as a Third Category of Agent Context, Beside Memory and Skills.* 2026. [arXiv:2612.25352](https://arxiv.org/abs/2612.25352). Behind the warning that a hit rate alone does not show the bill.
 
 **Read, not built on**
 
