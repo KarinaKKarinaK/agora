@@ -260,6 +260,30 @@ h2 { font-size: 19px; font-weight: 400; letter-spacing: -0.025em; }
 .who, .text strong, .text h4, th, #about .use b { font-weight: 500; }
 #needs, .send, #notify, #clear, #tabs, #tabs button, .looks button, #filter, #name, #trace { border-radius: 999px; }
 .send, #needs { font-weight: 500; }
+/* Quieter look: plain labels, one accent used only where something waits
+   on you, and the same small radius on every control. */
+body { background: var(--bg); }
+:root { --grain-o: 0.2; }
+[data-theme="navy"] { --grain-o: 0.16; }
+[data-theme="copper"] { --grain-o: 0.22; }
+.panel { border-radius: calc(10px * var(--k)); }
+.group, .tips, #stats, #themes, .first { font: 11.5px var(--sans); text-transform: none; letter-spacing: 0; }
+.group { color: var(--muted); }
+time { font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+#needs, .send, #notify, #clear, #tabs, #tabs button, .looks button, #filter, #name, #trace { border-radius: calc(6px * var(--k)); }
+#tabs { border-radius: calc(8px * var(--k)); }
+h2 { font-size: 17px; font-weight: 500; letter-spacing: -0.015em; }
+.who.agent { color: var(--bright) !important; }
+#tabs button.on { color: var(--bright); }
+#stats .live { color: var(--muted); }
+.first { color: var(--muted); }
+article.ask .first { color: var(--green); }
+#needs { background: var(--fill); color: var(--bright); }
+#needs::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--green); vertical-align: 1px; }
+#needs.none::before { background: var(--faint); }
+#needs:hover { filter: none; background: var(--fill2); }
+.board.on { box-shadow: none; }
+#hint button, #about li button:hover { color: var(--bright); }
 </style>
 </head>
 <body>
@@ -801,7 +825,7 @@ function draw() {
 
   // Names go on last, with a dark edge, so nothing covers them.
   ctx.globalAlpha = 1;
-  ctx.font = `${9.5 / k}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+  ctx.font = `${11 / k}px Geist, -apple-system, system-ui, sans-serif`;
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5 / k;
   ctx.strokeStyle = `rgba(${BG}, 0.9)`;
@@ -854,10 +878,10 @@ function drawTimeline(left, right, bottom) {
   const all = [...by.values()].sort((a, b) => b.last - a.last);
   const list = all.slice(0, fits).sort((a, b) => a.first - b.first);
   const since = new Map(waiting.map((m) => [m.author, m.ts]));
-  const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+  const face = "Geist, -apple-system, system-ui, sans-serif";
 
   // The hours along the top.
-  ctx.font = `9.5px ${mono}`;
+  ctx.font = `11px ${face}`;
   ctx.textAlign = 'center';
   const days = t1 - t0 > 36 * 36e5;
   for (let i = 0; i <= 4; i++) {
@@ -877,7 +901,7 @@ function drawTimeline(left, right, bottom) {
     ctx.globalAlpha = selected && row.id !== selected ? 0.3 : 1;
     if (node) rows.push({ node, y });
     ctx.textAlign = 'right';
-    ctx.font = `10.5px ${mono}`;
+    ctx.font = `11.5px ${face}`;
     ctx.fillStyle = strong ? '#f1f2f6' : since.has(row.id) ? `rgb(${GREEN})` : `rgba(${INK}, 0.7)`;
     ctx.fillText(cut(nameOf(row.id), 26), x0 - 16, y + 3.5);
     // A dotted line for the whole row, solid while the agent was at work.
@@ -911,7 +935,7 @@ function drawTimeline(left, right, bottom) {
   ctx.globalAlpha = 1;
   if (all.length > list.length) {
     ctx.textAlign = 'right';
-    ctx.font = `9.5px ${mono}`;
+    ctx.font = `11px ${face}`;
     ctx.fillStyle = `rgba(${INK}, 0.45)`;
     ctx.fillText(`+ ${all.length - list.length} quieter ${plural(all.length - list.length, 'agent')}`, x0 - 16, top + list.length * ROW + 16);
   }

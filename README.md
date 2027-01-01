@@ -37,7 +37,7 @@ vespol
 
 <br/>
 
-[What you get](#what-you-get) · [Guard rails](#guard-rails) · [The map](#the-map) · [Terminal](#in-the-terminal) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Limits](#limits)
+[What you get](#what-you-get) · [Guard rails](#guard-rails) · [The map](#the-map) · [Terminal](#in-the-terminal) · [GitHub](#github) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Limits](#limits)
 
 </div>
 
@@ -54,6 +54,8 @@ vespol
 | Subagents are a black box. | Each one is on the map with its task, its words and its tokens. |
 | Every new session needs the story so far. | It starts with your notes and where the last session stopped. |
 | Codex does not know what Claude Code just did. | Both are on the same board. |
+| CI went red while you were in another terminal. | `vespol ci` puts the failure and the end of its log in your inbox. |
+| The work is in GitHub issues, where agents do not look. | `vespol issues` turns them into tasks an agent can claim. |
 
 It starts nothing and hosts nothing. vespol reads the session files already on your disk, and hooks into the tools you already use. One binary, one SQLite file, no account.
 
@@ -113,7 +115,7 @@ Your answer reaches the Claude Code session the next time it uses a tool or fini
 <td width="42%"><img src="docs/ui-map.jpg" alt="An agent chosen on the map: its lines brighten and the chain back to the person turns green. The panel shows its tokens, tasks, subagents and messages."></td>
 <td>
 <h3>Who talks to whom</h3>
-Every session and every subagent, under a name you can read. A green ring means it is waiting on a person. Click one to read what it wrote and to light up the chain back to you. Press `T` for a timeline: a row per agent, a tick per message.
+Every session and every subagent, under a name you can read. A green ring means it is waiting on a person. Click one to read what it wrote and to light up the chain back to you.
 </td>
 </tr>
 <tr>
@@ -130,9 +132,10 @@ Paste a line from a final report. You see which agent said it first and who repe
 <br/><sub>Press <code>T</code> for the timeline: who did what when, and who has been waiting longest.</sub>
 </div>
 
+<br/>
 
 <div align="center">
-<img src="docs/ui-status.jpg" width="80%" alt="The status bar: live, 9 agents, 1 person, 24 messages, the Map and Timeline switch, notify off, 4 waiting for you.">
+<img src="docs/ui-status.jpg" width="80%" alt="The bar over the map: live, 9 agents, 1 person, 24 messages, the Map and Timeline switch, notify off, 4 waiting for you.">
 </div>
 
 <br/>
@@ -209,13 +212,32 @@ Wait for the audit.
 
 ## GitHub
 
-These three use the `gh` command line tool, so there is nothing to set up.
+These three go through the `gh` command line tool. If `gh` is signed in, there is nothing to set up.
 
 | | |
 | --- | --- |
 | `vespol issues` | Open issues become tasks that agents can claim. `--label bug` narrows it. |
 | `vespol ci` | Waits for the workflow run on your branch. A failure lands in your inbox with the end of its log. |
 | `vespol pr` | Which agent changed which file on this branch. `--comment` posts it on the pull request. |
+
+```console
+$ vespol issues --label bug
+#5  GH-12 Total is off by one cent with a coupon
+#6  GH-15 Receipt shows the wrong tax line
+2 new from 2 open on GitHub, on claude-code/shop. See them: vespol tasks
+
+$ git push && vespol ci
+Needs you: ci failed on GitHub, branch fix-total.
+
+$ vespol pr
+**Who changed what**
+
+- **Fix the checkout total**, 123.4k tokens
+  - `src/cart.rs` +1 -1
+  - `tests/cart_total.rs` +18 -0
+```
+
+`vespol ci` exits with 1 on a failure, so `git push && vespol ci && gh pr merge` stops where it should.
 
 ## Install
 
@@ -258,6 +280,7 @@ flowchart LR
     A[Claude Code, Codex] -- hooks --> B[(vespol.db)]
     C[Any MCP tool] -- MCP --> B
     D[Session files on disk] -- followed live --> B
+    G[GitHub, through gh] -- issues and workflow runs --> B
     B --> E[The map]
     B --> F[vespol top, search, ...]
     E -- you reply, allow, deny --> B
@@ -287,9 +310,10 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 
 ## Limits
 
-- The guard rails need hooks, so they are for Claude Code. Codex has the check and the after-edit command installed, not yet run live.
+- The guard rails need hooks, so they are for Claude Code, where `check`, `protect`, `block` and `undo` are tested in real sessions. Codex has the check and the after-edit command installed, not yet run live.
 - `protect` and `block` read the command text. They catch mistakes. They are not a sandbox, and a script that writes from inside gets past them.
 - A reply reaches a session the next time it does something. Nothing can wake an idle one.
+- `vespol issues`, `ci` and `pr` need `gh`, signed in. `ci` follows one workflow run, the newest on your branch.
 - The binaries are not signed, and Windows is untested.
 
 The full list, what is tested and how, and the security notes are in [docs/limits.md](docs/limits.md). The short version on security: the server listens on `127.0.0.1` only, nothing leaves your machine, and rules, notes and checks can only be set from the command line.
@@ -298,6 +322,8 @@ The full list, what is tested and how, and the security notes are in [docs/limit
 
 - Run the Codex hooks live, and follow Cursor and Gemini CLI sessions.
 - Changes and undo on the map.
+- A GitHub Action that posts the `vespol pr` note on every pull request.
+- `vespol queue`: line up prompts and run them one after another.
 - Token prices per model.
 - Tasks that depend on each other.
 - Publish the npm wrapper, so `npx vespol` works.
@@ -313,7 +339,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 `src/store.rs` and `src/work.rs` are the board, `src/hooks.rs` is what the coding tools call, and `ui/index.html` is the whole map in one file with no build step.
 
-Issues and pull requests are welcome, most of all reports from Codex, Cursor, Gemini CLI and Windows.
+Issues and pull requests are welcome, most of all reports from Codex, Cursor, Gemini CLI and Windows. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout and a few places to start.
 
 ## License
 
