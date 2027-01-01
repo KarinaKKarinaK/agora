@@ -149,6 +149,18 @@ pub fn setup(name: Option<&str>) -> Result<()> {
             "Install one: {}. It shows the command and asks twice.",
             paint(BOLD, "vespol setup NAME")
         );
+        println!();
+        println!("{}", paint(BOLD, "Goes well on top"));
+        println!(
+            "{}",
+            paint(DIM, "Links only. vespol installs none of these.")
+        );
+        println!();
+        for (name, what, link, how) in stack::EXTRAS {
+            println!("  {} {what}", paint(BOLD, &format!("{name:<11}")));
+            println!("  {:<11} {how}.", "");
+            println!("  {:<11} {}", "", paint(DIM, link));
+        }
         return Ok(());
     };
     let known = CATALOGUE
@@ -778,11 +790,30 @@ fn work(role: &Role, prompt: &str, folder: &Path) -> Result<bool> {
             return Ok(true);
         }
         if started.elapsed() > TRY_LIMIT {
+            end_children(child.id());
             let _ = child.kill();
             let _ = child.wait();
             return Ok(false);
         }
         std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// End everything a process started, the deepest first, so an agent that
+/// ran out of time does not keep changing files through its own children.
+/// Kept simple: asks `pgrep` who the children are. Unix only.
+fn end_children(pid: u32) {
+    let Ok(out) = Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .output()
+    else {
+        return;
+    };
+    for child in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+        if let Ok(child) = child.parse::<u32>() {
+            end_children(child);
+            let _ = Command::new("kill").arg(child.to_string()).status();
+        }
     }
 }
 

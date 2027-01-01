@@ -1423,6 +1423,16 @@ function showStack() {
     out.append(card(t.name, state, ...parts));
   }
 
+  out.append(el('div', 'group', 'Goes well on top'));
+  out.append(el('div', 'note', 'Links only. vespol installs none of these.'));
+  for (const [name, what, href, how] of s.extras) {
+    const link = el('a', '', href.replace('https://', ''));
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noreferrer noopener';
+    out.append(card(name, '', el('div', 'text', what + '.'), el('div', 'text', how + '.'), link));
+  }
+
   out.append(el('div', 'group', `What agents can do through MCP (${s.mcp.length})`));
   for (const [name, what] of s.mcp) out.append(card(name, '', el('div', 'text', what.split('. ')[0].replace(/\.$/, '') + '.')));
   out.append(el('div', 'note', 'Try one yourself: vespol tools'));
