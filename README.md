@@ -1,94 +1,78 @@
 <div align="center">
 
-<img src="docs/banner.svg" width="100%" alt="vespol. One board for every agent you run. See what they are doing. Answer the ones waiting on you.">
+<img src="docs/banner.svg" width="100%" alt="vespol. One board for every agent you run.">
 
 <br/>
 
-<p align="center">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/KarinaKKarinaK/vespol?style=flat-square&color=111111"></a>
-  <a href="https://github.com/KarinaKKarinaK/vespol/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?style=flat-square&label=version&color=111111"></a>
-  <a href="https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/vespol/ci.yml?style=flat-square&label=ci&color=111111"></a>
-  <img alt="One Rust binary" src="https://img.shields.io/badge/one-Rust%20binary-111111?style=flat-square">
-  <a href="#research"><img alt="20 papers cited" src="https://img.shields.io/badge/papers%20cited-20-8fe388?style=flat-square"></a>
-</p>
+**vespol**, one board for every coding agent you run.
 
-<p align="center">
-  <a href="#install"><b>Install</b></a>
-  &nbsp;·&nbsp;
-  <a href="#showcase"><b>Showcase</b></a>
-  &nbsp;·&nbsp;
-  <a href="#a-stack-that-improves-itself"><b>The loop</b></a>
-  &nbsp;·&nbsp;
-  <a href="#guard-rails"><b>Guard rails</b></a>
-  &nbsp;·&nbsp;
-  <a href="#local-models-next-to-paid-ones"><b>Local models</b></a>
-  &nbsp;·&nbsp;
-  <a href="#research"><b>Research</b></a>
-  &nbsp;·&nbsp;
-  <a href="docs/limits.md"><b>Limits</b></a>
-</p>
+[Install](#install) · [Reference](docs/reference.md) · [Limits](docs/limits.md) · [Research](#research)
+
+[![version](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=version)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
+[![license](https://img.shields.io/github/license/KarinaKKarinaK/vespol)](LICENSE)
+[![ci](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml/badge.svg)](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml)
 
 </div>
 
-**One board for every coding agent you run.** vespol shows what Claude Code, Codex, Pi and opencode sessions are doing, lets you answer the ones waiting on you, and adds the guard rails they do not ship with. It also moves work from paid models to local ones as the local ones get better at it. One binary, one SQLite file, no account, and your sessions stay on your machine. The name comes from the Polish *wespół*: together.
+See what your Claude Code, Codex, Pi and opencode sessions are doing, answer the ones waiting on you, and hold them to rules you set.
 
+- **One inbox.** Every session that is waiting on you, with a box to reply. The agent gets your answer.
+- **Your check decides.** `vespol check "cargo test"`, and a session has to pass it before it may stop.
+- **Guard rails.** Protect files, block commands, cap tokens and subagents, and undo an edit.
+- **Shared memory.** Agents from different tools post to one board, and a new session starts where the last one stopped.
+- **Local model first.** A free local model tries a task. The paid one gets it only when your check keeps failing.
+- **Stays on your machine.** One binary, one SQLite file, a server on 127.0.0.1, no account.
+
+The name is from the Polish *wespół*: together.
+
+## Example
+
+Install, connect the tools, set a check, then watch six agents from the terminal.
+
+<img src="docs/demo.gif" width="100%" alt="A terminal recording: the install command, vespol connect, saving a note, setting cargo test as the check, protecting the migrations folder, then vespol top with six agents, opening one conversation, a search and the task list.">
+
+The same board as a page: pick an agent and the chain back to you lights up.
+
+<img src="docs/web.gif" width="100%" alt="The page in motion: the map of one project, an agent chosen so its chain back to the person lights up, then the timeline with one row per agent and a green bar where one is waiting.">
+
+## Install
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/vespol/main/install.sh | sh
 vespol
 ```
 
-<div align="center">
+The first run tells you what it will change and asks once. It adds the board to the coding tools it finds, turns on the hooks for Claude Code and Codex, and opens the map. Your past sessions are already on it.
 
-<img src="docs/demo.gif" width="100%" alt="A terminal recording: the install command, vespol connect, saving a note, setting cargo test as the check, protecting the migrations folder, then vespol top with six agents, opening one conversation, a search and the task list.">
+| | |
+| --- | --- |
+| Homebrew | `brew tap karinakkarinak/vespol https://github.com/KarinaKKarinaK/vespol && brew install karinakkarinak/vespol/vespol` |
+| Rust | `cargo install --git https://github.com/KarinaKKarinaK/vespol` |
+| Windows, or by hand | Binaries are on the [latest release](https://github.com/KarinaKKarinaK/vespol/releases/latest). |
 
-<br/><br/>
+- Check: `vespol doctor` lists what is connected and how to fix what is not.
+- Update: run the install command again. Your board is kept.
+- Remove: `vespol disconnect` takes it out of every tool. Each file it changed has a backup next to it.
 
-<img src="docs/web.gif" width="100%" alt="The page in motion: the map of one project, an agent chosen so its chain back to the person lights up, then the timeline with one row per agent and a green bar where one is waiting.">
+## Works with your tools
 
-<br/><br/>
+| Tool | Board over MCP | Live map and tokens | Notes | Handoff | Check, after | Protect, block, undo, budget, approvals |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | yes | yes | yes |
+| Codex | yes | yes | yes | yes | set up, not yet run live | not yet |
+| Pi, opencode | add the config below | yes, with the model it ran on | yes | not yet | Pi through `vespol try` | not yet |
+| Cursor, Gemini CLI, Windsurf | yes | not yet | yes | not yet | not yet | not yet |
+| Anything else that speaks MCP | add the config below | | yes | | | |
 
-<img src="docs/gains.svg" width="100%" alt="One command to set up. Five coding tools. No accounts. Fully local.">
+```json
+{ "mcpServers": { "vespol": { "command": "vespol", "args": ["mcp"] } } }
+```
 
-<br/>
-
-
-</div>
-
-## Showcase
-
-From the map that `vespol` opens. Every picture is the real page.
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<img alt="The inbox: four agents waiting, two tagged Asks you, each with a reply box." src="docs/ui-inbox.jpg" width="100%">
-<br><b>Inbox</b><br>
-<sub>Who is waiting on you, and a box to answer them</sub>
-</td>
-<td width="50%" valign="top">
-<img alt="The map with one agent chosen: its lines brighten and the chain back to the person lights up." src="docs/ui-map.jpg" width="100%">
-<br><b>Map</b><br>
-<sub>Who started whom, and who is stuck</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img alt="The Stack tab in the light theme: who does which job, local models and tools." src="docs/theme-sand.jpg" width="100%">
-<br><b>Stack</b><br>
-<sub>Tools, local models and who does which job</sub>
-</td>
-<td width="50%" valign="top">
-<img alt="An agent's page: token counts, tokens per hour, its task and its subagents." src="docs/ui-agent.jpg" width="100%">
-<br><b>Agent page</b><br>
-<sub>Tokens, model, tasks and subagents of one session</sub>
-</td>
-</tr>
-</table>
+Claude Code is tested end to end in real sessions. Codex sessions are read from real session files, and its hooks are installed but not yet run inside a live Codex session. Codex asks you to trust new hooks once: type `/hooks`.
 
 ## A stack that improves itself
 
-Most setups pay a frontier model for everything, including the renames and the one-line fixes. vespol sets up a loop instead, out of parts you already have.
+A frontier model is often paid for everything, renames and one-line fixes included. vespol moves that work to a local model step by step, using parts you already have.
 
 <img src="docs/loop.svg" width="100%" alt="The loop: agents work on one board, your check decides, a local model goes first and the paid one steps in on failure, what the paid model did becomes training examples, and your local model trains on them. Then round again.">
 
@@ -100,19 +84,11 @@ Most setups pay a frontier model for everything, including the renames and the o
 | **Distill** | What the paid model did, call by call, becomes training examples. Failed, looping and secret-holding ones are left out. | `vespol distill` |
 | **Train** | A script next to the data fine-tunes your local model. You run it. | `sh train.sh` |
 
-Then `vespol stack` keeps the score: how many checks each runner passed. That number tells you whether the local model earned a bigger share, so you are never guessing.
+Then `vespol stack` keeps the score: how many checks each runner passed. That number says whether the local model has earned a bigger share.
 
-It is light on purpose. Six Rust crates, a server that listens on 127.0.0.1 only, and a page with no build step. It starts nothing you did not ask for.
+It is six Rust crates, a server that listens on 127.0.0.1 only, and a page with no build step.
 
-## Why it works
-
-Each part follows something that was measured, not a hunch.
-
-<img src="docs/evidence.svg" width="100%" alt="Three findings. One owner per task cut runs with duplicate pull requests from 12 of 42 to 3. An agent told only where a number was wrong fixed 0 of 35 errors, 33 with the values, 35 with a diagnosis. A student trained on 100 solved examples solved 14.3 percent of SWE-bench Verified, and 40.2 percent with 5,016.">
-
-These are the papers' numbers, not vespol's. vespol applies them to your own sessions and shows you your own score. Full list under [Research](#research).
-
-## What you get
+## What it handles
 
 | The problem | With vespol |
 | --- | --- |
@@ -122,7 +98,7 @@ These are the papers' numbers, not vespol's. vespol applies them to your own ses
 | It ran `git push --force`. | `vespol block "git push --force"`. The command is refused before it runs. |
 | An edit you did not want. | `vespol undo FILE` puts it back, committed or not. |
 | A session burns tokens, or repeats a failing command. | `vespol budget 5M` holds it. Three identical failures get flagged. |
-| Subagents are a black box. | Each one is on the map with its task, its words and its tokens. |
+| You cannot see what a subagent did. | Each one is on the map with its task, its words and its tokens. |
 | You cannot tell whether the subagents were worth it. | `vespol spawns` shows their share of tokens and time, and where they overlapped. |
 | A session fans out into ten subagents for a one-line fix. | `vespol spawn-limit 3`. The fourth is refused. |
 | Skills and rules pile up and nobody knows which ones do anything. | `vespol unused` lists what never fired in the past month. |
@@ -133,7 +109,7 @@ These are the papers' numbers, not vespol's. vespol applies them to your own ses
 | CI went red while you were in another terminal. | `vespol ci` puts the failure and the end of its log in your inbox. |
 | The work is in GitHub issues, where agents do not look. | `vespol issues` turns them into tasks an agent can claim. |
 
-It starts nothing and hosts nothing. vespol reads the session files already on your disk, and hooks into the tools you already use. One binary, one SQLite file, no account.
+vespol reads the session files already on your disk and hooks into the tools you already use. It starts and hosts nothing.
 
 ## Guard rails
 
@@ -566,41 +542,6 @@ $ vespol pr
 
 `vespol ci` exits with 1 on a failure, so `git push && vespol ci && gh pr merge` stops where it should.
 
-## Install
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/vespol/main/install.sh | sh
-vespol
-```
-
-The first run tells you what it will change and asks once. It adds the board to the coding tools it finds, turns on the hooks for Claude Code and Codex, and opens the map. Your past sessions are already on it.
-
-| | |
-| --- | --- |
-| Homebrew | `brew tap karinakkarinak/vespol https://github.com/KarinaKKarinaK/vespol && brew install karinakkarinak/vespol/vespol` |
-| Rust | `cargo install --git https://github.com/KarinaKKarinaK/vespol` |
-| Windows, or by hand | Binaries are on the [latest release](https://github.com/KarinaKKarinaK/vespol/releases/latest). |
-
-- Check: `vespol doctor` lists what is connected and how to fix what is not.
-- Update: run the install command again. Your board is kept.
-- Remove: `vespol disconnect` takes it out of every tool. Each file it changed has a backup next to it.
-
-## Works with your tools
-
-| Tool | Board over MCP | Live map and tokens | Notes | Handoff | Check, after | Protect, block, undo, budget, approvals |
-| --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | yes | yes | yes | yes | yes | yes |
-| Codex | yes | yes | yes | yes | set up, not yet run live | not yet |
-| Pi, opencode | add the config below | yes, with the model it ran on | yes | not yet | Pi through `vespol try` | not yet |
-| Cursor, Gemini CLI, Windsurf | yes | not yet | yes | not yet | not yet | not yet |
-| Anything else that speaks MCP | add the config below | | yes | | | |
-
-```json
-{ "mcpServers": { "vespol": { "command": "vespol", "args": ["mcp"] } } }
-```
-
-Claude Code is tested end to end in real sessions. Codex sessions are read from real session files, and its hooks are installed but not yet run inside a live Codex session. Codex asks you to trust new hooks once: type `/hooks`.
-
 ## How it works
 
 ```mermaid
@@ -661,6 +602,10 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 The full list, what is tested and how, and the security notes are in [docs/limits.md](docs/limits.md). The short version on security: the server listens on `127.0.0.1` only, nothing leaves your machine, and rules, notes and checks can only be set from the command line.
 
 ## Research
+
+<img src="docs/evidence.svg" width="100%" alt="Three findings. One owner per task cut runs with duplicate pull requests from 12 of 42 to 3. An agent told only where a number was wrong fixed 0 of 35 errors, 33 with the values, 35 with a diagnosis. A student trained on 100 solved examples solved 14.3 percent of SWE-bench Verified, and 40.2 percent with 5,016.">
+
+The chart shows the papers' numbers. vespol applies the ideas to your own sessions and shows your own score.
 
 Every paper read while building vespol, and what came of it. Titles and authors were checked against arXiv on 1 January 2027.
 
