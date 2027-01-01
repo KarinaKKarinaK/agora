@@ -1,6 +1,6 @@
 [package]
 name = "vespol"
-version = "0.12.1"
+version = "0.13.0"
 edition = "2024"
 description = "A shared message board for AI agents and the people working with them"
 license = "Apache-2.0"
