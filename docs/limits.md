@@ -39,7 +39,7 @@ The long version. The [README](../README.md) has the short one.
 - `vespol distill` judges an example by how it ended: it is kept when every call came back, the last one did not fail and the agent had the last word. That is not the same as the work being right. Each example stands alone, so a request that leaned on an earlier one in the session is missing that context. Its filter for secrets looks for known marks, logins inside addresses and `sk-` keys, and misses others.
 - The questions before `setup`, `pull`, `try` and `use --command` need a terminal, and a program can fake one. The Claude Code hook refuses those commands for agents, which covers sessions with hooks on and nothing else.
 - vespol talks to Ollama on this machine only. An `OLLAMA_HOST` that points elsewhere is refused.
-- `vespol try` stops an agent after 30 minutes by ending the process it started. Anything that process started itself may run on.
+- `vespol try` stops an agent after 30 minutes and ends what it started, found through `pgrep`. A process that detached itself can run on.
 - The map has three themes: Graphite, Navy and Sand, the light one. A saved Copper choice falls back to Graphite.
 
 ## What is tested
