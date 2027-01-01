@@ -4,17 +4,11 @@
 
 <br/>
 
-**You run five agents. Three are waiting on you. One just said "done" with failing tests.**
+**You run five agents. Three are waiting on you. One just said "done" with failing tests. And you paid top price for work a free model could have done.**
 
-vespol is one board for every coding agent you run, plus the guard rails they do not ship with. The name comes from the Polish *wespół*: together.
+vespol is one board for every coding agent you run, the guard rails they do not ship with, and a loop that moves work from paid models to local ones as they get better at it. The name comes from the Polish *wespół*: together.
 
-[![release](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=release&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
-[![ci](https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/vespol/ci.yml?label=ci&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol/actions)
-[![platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-8fe388?labelColor=0c0c0d)](#install)
-[![rust](https://img.shields.io/badge/one%20binary-Rust-8fe388?labelColor=0c0c0d)](Cargo.toml)
-[![mcp](https://img.shields.io/badge/speaks-MCP-8fe388?labelColor=0c0c0d)](#works-with-your-tools)
-[![license](https://img.shields.io/badge/license-Apache%202.0-8fe388?labelColor=0c0c0d)](LICENSE)
-[![stars](https://img.shields.io/github/stars/KarinaKKarinaK/vespol?style=flat&color=8fe388&labelColor=0c0c0d)](https://github.com/KarinaKKarinaK/vespol)
+One binary. One SQLite file. No account, no cloud, nothing leaves your machine.
 
 </div>
 
@@ -37,9 +31,35 @@ vespol
 
 <br/>
 
-[What you get](#what-you-get) · [Guard rails](#guard-rails) · [Delegation](#did-delegating-pay-off) · [The map](#the-map) · [Terminal](#in-the-terminal) · [GitHub](#github) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Limits](#limits)
+[The loop](#a-stack-that-improves-itself) · [Why it works](#why-it-works) · [What you get](#what-you-get) · [Guard rails](#guard-rails) · [Delegation](#did-delegating-pay-off) · [Local models](#local-models-next-to-paid-ones) · [The map](#the-map) · [Terminal](#in-the-terminal) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Research](#research) · [Limits](#limits)
 
 </div>
+
+## A stack that improves itself
+
+Most setups pay a frontier model for everything, including the renames and the one-line fixes. vespol sets up a loop instead, out of parts you already have.
+
+<img src="docs/loop.svg" width="100%" alt="The loop: agents work on one board, your check decides, a local model goes first and the paid one steps in on failure, what the paid model did becomes training examples, and your local model trains on them. Then round again.">
+
+| Step | What happens | Command |
+| --- | --- | --- |
+| **Work** | Claude Code, Codex, Pi and opencode sessions land on one board, with tokens and the model each ran on. | `vespol` |
+| **Check** | Your own test command says when work is done. A model never judges. | `vespol check "cargo test"` |
+| **Escalate** | A free local model tries first. The paid one gets the task only when the check keeps failing, with the failing test and its values. | `vespol try 12` |
+| **Distill** | What the paid model did, call by call, becomes training examples. Failed, looping and secret-holding ones are left out. | `vespol distill` |
+| **Train** | A script next to the data fine-tunes your local model. You run it. | `sh train.sh` |
+
+Then `vespol stack` keeps the score: how many checks each runner passed. That number tells you whether the local model earned a bigger share, so you are never guessing.
+
+It is light on purpose. Four dependencies at runtime, a 127.0.0.1-only server, and a page with no build step. It starts nothing you did not ask for.
+
+## Why it works
+
+Each part follows something that was measured, not a hunch.
+
+<img src="docs/evidence.svg" width="100%" alt="Three findings. One owner per task cut runs with duplicate pull requests from 12 of 42 to 3. An agent told only where a number was wrong fixed 0 of 35 errors, 33 with the values, 35 with a diagnosis. A student trained on 100 solved examples solved 14.3 percent of SWE-bench Verified, and 40.2 percent with 5,016.">
+
+These are the papers' numbers, not vespol's. vespol applies them to your own sessions and shows you your own score. Full list under [Research](#research).
 
 ## What you get
 
@@ -157,7 +177,7 @@ An agent that asks for a task someone else holds is told what is still open. Whe
 
 ### The research behind it
 
-These features follow four papers from December 2026. vespol does not reproduce their experiments. It applies what they measured to your own sessions.
+These features follow four papers from December 2026. vespol does not reproduce their experiments. It applies what they measured to your own sessions. Every paper is cited in full under [Research](#research).
 
 | In vespol | What the paper measured |
 | --- | --- |
@@ -266,7 +286,7 @@ What it does with the findings of the studies below:
 - **Whole sessions held out.** Every tenth session goes to `valid.jsonl` whole, so the student is tested on work it has not seen part of.
 - **A teacher without terms.** `--teacher 'qwen3-coder*'` learns from a larger local model instead of a paid one.
 
-vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. Check the terms of your paid plan before you train on its answers. Some do not allow it. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
+vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. Check the terms of your paid plan before you train on its answers. Anthropic says [its terms do not allow using outputs to train models that compete with its own](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model), and other providers have rules of their own. `--teacher` with a local model avoids the question. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
 
 | In vespol | What the study found |
 | --- | --- |
@@ -450,7 +470,7 @@ The first run tells you what it will change and asks once. It adds the board to 
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | yes | yes | yes | yes | yes | yes |
 | Codex | yes | yes | yes | yes | set up, not yet run live | not yet |
-| Pi | add the config below | yes, with the model it ran on | yes | not yet | through `vespol try` | not yet |
+| Pi, opencode | add the config below | yes, with the model it ran on | yes | not yet | Pi through `vespol try` | not yet |
 | Cursor, Gemini CLI, Windsurf | yes | not yet | yes | not yet | not yet | not yet |
 | Anything else that speaks MCP | add the config below | | yes | | | |
 
@@ -509,7 +529,7 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 - `protect` and `block` read the command text. They catch mistakes. They are not a sandbox, and a script that writes from inside gets past them.
 - A reply reaches a session the next time it does something. Nothing can wake an idle one.
 - `vespol spawns` and `vespol unused` read Claude Code sessions. They show what happened, not what would have happened without the subagents.
-- Local sessions are read from Pi. opencode, aider and goose can be installed through `vespol setup`, and their sessions are not read yet.
+- Local sessions are read from Pi and opencode. aider and goose can be installed through `vespol setup`, and their sessions are not read yet.
 - `vespol try` starts agents that edit files without asking. A small local model often fails the check, which is what the second runner is for.
 - `vespol distill` writes the training set and a script. vespol does not train a model, and a few hundred examples will not make a small model a strong one.
 - `vespol setup`, `pull`, `try` and `use --command` ask at a terminal. An agent that fakes a terminal could answer, so the Claude Code hook also refuses those commands outright.
@@ -519,13 +539,36 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 
 The full list, what is tested and how, and the security notes are in [docs/limits.md](docs/limits.md). The short version on security: the server listens on `127.0.0.1` only, nothing leaves your machine, and rules, notes and checks can only be set from the command line.
 
+## Research
+
+Every paper read while building vespol, and what came of it. Titles and authors were checked against arXiv on 1 January 2027.
+
+**Built on**
+
+- Xingdi Yuan et al. *Solo or Spawn: Do Coding Agents Delegate When It Pays Off?* 2026. [arXiv:2612.41716](https://arxiv.org/abs/2612.41716). Behind `vespol spawns` and `vespol spawn-limit`.
+- Yuxuan Zhang et al. *RSIBench: Can AI Agents Improve Their Own Harnesses?* 2026. [arXiv:2612.41450](https://arxiv.org/abs/2612.41450). Behind `vespol unused` and running the check again before a session stops.
+- Haizhou Shi et al. *Decentralized Agent Swarms: How Do Agents Communicate and Coordinate?* 2026. [arXiv:2612.31265](https://arxiv.org/abs/2612.31265). Behind claims that lapse and stand by.
+- Xing Zhang et al. *From Flags to Fixes: What Should Verifiers Tell LLM Writing Agents?* 2026. [arXiv:2612.40515](https://arxiv.org/abs/2612.40515). Behind the values in a failing check, and in what `vespol try` hands on.
+- John Yang et al. *SWE-smith: Scaling Data for Software Engineering Agents.* NeurIPS 2025. [arXiv:2504.21798](https://arxiv.org/abs/2504.21798). Behind keeping only work that ended well in `vespol distill`, and leaving loops out.
+- Yuanjie Lyu et al. *Student-Centered Distillation Narrows the Agentic Gap Between Small and Large LLMs.* 2025. [arXiv:2509.14257](https://arxiv.org/abs/2509.14257). Behind local first in `vespol try`, and `--corrections`.
+- Minki Kang et al. *Distilling LLM Agent into Small Models with Retrieval and Code Tools.* NeurIPS 2025. [arXiv:2505.17612](https://arxiv.org/abs/2505.17612). Behind exporting what the agent did, not only what it answered.
+- Hamidah Oderinwale. *Agent trajectories as programs: fingerprinting and programming coding-agent behavior.* 2026. [arXiv:2606.16988](https://arxiv.org/abs/2606.16988). Behind rewriting calls into the student's own tools.
+
+**Read, not built on**
+
+- Sihan Xu et al. *The Harness: One Agent Harness for Anything that Acts.* 2026. [arXiv:2612.39739](https://arxiv.org/abs/2612.39739). Where the work started. vespol is not a harness and does not replace one.
+- Prime Intellect. *INTELLECT-4: Technical Report.* 2026. [arXiv:2612.35428](https://arxiv.org/abs/2612.35428). Its point that the harness around a model moves scores is why vespol records which tool and model ran each session.
+
+vespol reproduces none of these experiments. Numbers quoted from them are theirs.
+
 ## Roadmap
 
-- Run the Codex hooks live, and follow Cursor and Gemini CLI sessions.
+- Run `train.sh` end to end and score the student against the model it replaced.
+- Read aider and goose sessions. Follow Cursor and Gemini CLI sessions.
+- Run the Codex hooks live.
 - Changes and undo on the map.
 - A GitHub Action that posts the `vespol pr` note on every pull request.
 - `vespol queue`: line up prompts and run them one after another.
-- Token prices per model.
 - Tasks that depend on each other.
 - Publish the npm wrapper, so `npx vespol` works.
 
