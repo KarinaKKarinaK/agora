@@ -4,22 +4,34 @@
 
 <br/>
 
-**You run five agents. Three are waiting on you. One just said "done" with failing tests. And you paid top price for work a free model could have done.**
+<p align="center">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/KarinaKKarinaK/vespol?style=flat-square&color=111111"></a>
+  <a href="https://github.com/KarinaKKarinaK/vespol/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?style=flat-square&label=version&color=111111"></a>
+  <a href="https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KarinaKKarinaK/vespol/ci.yml?style=flat-square&label=ci&color=111111"></a>
+  <img alt="One Rust binary" src="https://img.shields.io/badge/one-Rust%20binary-111111?style=flat-square">
+  <a href="#research"><img alt="20 papers cited" src="https://img.shields.io/badge/papers%20cited-20-8fe388?style=flat-square"></a>
+</p>
 
-vespol is one board for every coding agent you run, the guard rails they do not ship with, and a loop that moves work from paid models to local ones as they get better at it. The name comes from the Polish *wespół*: together.
-
-One binary. One SQLite file. No account, no cloud. Your sessions stay on your machine.
-
-[![ci](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml/badge.svg)](https://github.com/KarinaKKarinaK/vespol/actions/workflows/ci.yml)
-[![release](https://github.com/KarinaKKarinaK/vespol/actions/workflows/release.yml/badge.svg)](https://github.com/KarinaKKarinaK/vespol/actions/workflows/release.yml)
-[![version](https://img.shields.io/github/v/release/KarinaKKarinaK/vespol?label=version&color=8fe388)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
-[![license](https://img.shields.io/github/license/KarinaKKarinaK/vespol?color=8fe388)](LICENSE)
-[![rust](https://img.shields.io/badge/rust-2024-8fe388?logo=rust&logoColor=white)](Cargo.toml)
-[![platforms](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-8fe388)](https://github.com/KarinaKKarinaK/vespol/releases/latest)
-[![MCP](https://img.shields.io/badge/speaks-MCP-8fe388)](docs/reference.md)
-[![local first](https://img.shields.io/badge/local-no%20account-8fe388)](docs/limits.md)
+<p align="center">
+  <a href="#install"><b>Install</b></a>
+  &nbsp;·&nbsp;
+  <a href="#showcase"><b>Showcase</b></a>
+  &nbsp;·&nbsp;
+  <a href="#a-stack-that-improves-itself"><b>The loop</b></a>
+  &nbsp;·&nbsp;
+  <a href="#guard-rails"><b>Guard rails</b></a>
+  &nbsp;·&nbsp;
+  <a href="#local-models-next-to-paid-ones"><b>Local models</b></a>
+  &nbsp;·&nbsp;
+  <a href="#research"><b>Research</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/limits.md"><b>Limits</b></a>
+</p>
 
 </div>
+
+**One board for every coding agent you run.** vespol shows what Claude Code, Codex, Pi and opencode sessions are doing, lets you answer the ones waiting on you, and adds the guard rails they do not ship with. It also moves work from paid models to local ones as the local ones get better at it. One binary, one SQLite file, no account, and your sessions stay on your machine. The name comes from the Polish *wespół*: together.
+
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/KarinaKKarinaK/vespol/main/install.sh | sh
@@ -40,9 +52,39 @@ vespol
 
 <br/>
 
-[The loop](#a-stack-that-improves-itself) · [Why it works](#why-it-works) · [What you get](#what-you-get) · [Guard rails](#guard-rails) · [Delegation](#did-delegating-pay-off) · [Local models](#local-models-next-to-paid-ones) · [The map](#the-map) · [Terminal](#in-the-terminal) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Research](#research) · [Limits](#limits)
 
 </div>
+
+## Showcase
+
+From the map that `vespol` opens. Every picture is the real page.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img alt="The inbox: four agents waiting, two tagged Asks you, each with a reply box." src="docs/ui-inbox.jpg" width="100%">
+<br><b>Inbox</b><br>
+<sub>Who is waiting on you, and a box to answer them</sub>
+</td>
+<td width="50%" valign="top">
+<img alt="The map with one agent chosen: its lines brighten and the chain back to the person lights up." src="docs/ui-map.jpg" width="100%">
+<br><b>Map</b><br>
+<sub>Who started whom, and who is stuck</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img alt="The Stack tab in the light theme: who does which job, local models and tools." src="docs/theme-sand.jpg" width="100%">
+<br><b>Stack</b><br>
+<sub>Tools, local models and who does which job</sub>
+</td>
+<td width="50%" valign="top">
+<img alt="An agent's page: token counts, tokens per hour, its task and its subagents." src="docs/ui-agent.jpg" width="100%">
+<br><b>Agent page</b><br>
+<sub>Tokens, model, tasks and subagents of one session</sub>
+</td>
+</tr>
+</table>
 
 ## A stack that improves itself
 
