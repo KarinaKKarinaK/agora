@@ -926,8 +926,12 @@ pub fn help(store: &Store, now: i64, most: usize) -> Result<Helped> {
         if left == 0 {
             break;
         }
-        // Claude Code names its own sessions. These two do not.
-        let untitled = agent.id.starts_with("pi-") || agent.id.starts_with("codex-");
+        // Claude Code names its own sessions. These do not, and a subagent
+        // is named after the job it was handed.
+        let untitled = ["pi-", "codex-", "subagent-"]
+            .iter()
+            .any(|start| agent.id.starts_with(start))
+            && store.label(&agent.id) == agent.id;
         if untitled && store.mark("titled", &agent.id)? == 0 {
             left -= 1;
             let first = store.read(&Query {
@@ -938,7 +942,8 @@ pub fn help(store: &Store, now: i64, most: usize) -> Result<Helped> {
             })?;
             let asked = first
                 .iter()
-                .find(|m| m.kind == "human")
+                .find(|m| m.author != agent.id)
+                .or(first.first())
                 .map_or("", |m| &m.body);
             let prompt = format!(
                 "Give this request to a coding agent a title of at most six words. \
