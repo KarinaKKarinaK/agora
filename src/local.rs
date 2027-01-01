@@ -101,6 +101,24 @@ pub fn show(store: &Store, json: bool) -> Result<()> {
         facts.push(format!("{} of memory", size(memory)));
     }
     println!("  {}", paint(DIM, &format!("{}.", facts.join(". "))));
+    if let Some(best) = s.suggested.iter().find(|f| f.best) {
+        let chip = s.chip.clone().unwrap_or_else(|| "This machine".into());
+        let state = if best.here {
+            "It is here".into()
+        } else {
+            format!("Get it: vespol pull {}", best.name)
+        };
+        println!(
+            "  {}",
+            paint(
+                DIM,
+                &format!(
+                    "{chip}, {} cores. The largest listed model that runs well here: {}. {state}.",
+                    s.cores, best.name
+                )
+            )
+        );
+    }
     println!();
     println!("  {}", paint(BOLD, "Who does what"));
     for r in &s.roles {
