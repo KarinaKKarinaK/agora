@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" width="100%" alt="vespol. One board for every agent you run.">
+<img src="docs/cover.svg" width="100%" alt="vespol. One board for every agent you run.">
 
 <br/>
 
