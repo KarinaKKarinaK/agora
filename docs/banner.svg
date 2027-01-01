@@ -1,27 +1,73 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 460" width="1280" height="460" role="img" aria-label="vespol: one board for every agent you run">
   <rect x="0.5" y="0.5" width="1279" height="459" rx="24" fill="#070708" stroke="#fff" stroke-opacity="0.09"/>
-  <g transform="translate(980 232)">
-    <g stroke="#c9ccd1" stroke-linecap="round">
-      <path d="M0 0L-150 -96" stroke-width="1.4" opacity="0.4"/>
-      <path d="M0 0L128 -124" stroke-width="1.2" opacity="0.32"/>
-      <path d="M0 0L176 30" stroke-width="1.8" opacity="0.45"/>
-      <path d="M0 0L-112 122" stroke-width="1.2" opacity="0.32"/>
-      <path d="M0 0L84 150" stroke-width="1" opacity="0.28"/>
-      <path d="M-150 -96L-226 -18" stroke-width="1" opacity="0.26"/>
-      <path d="M176 30L204 126" stroke-width="1" opacity="0.26"/>
-      <path d="M128 -124L176 30" stroke-width="1" opacity="0.2"/>
+  <defs>
+    <clipPath id="card"><rect x="1" y="1" width="1278" height="458" rx="23.5"/></clipPath>
+    <radialGradient id="blue" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#a9c1ff"/><stop offset="0.35" stop-color="#7da2f5"/>
+      <stop offset="0.7" stop-color="#3b57b8" stop-opacity="0.55"/><stop offset="1" stop-color="#1b2a6b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="green" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#c8f7c2"/><stop offset="0.4" stop-color="#8fe388" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#2f6b3a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0.42" stop-color="#000"/><stop offset="0.68" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="right"><rect width="1280" height="460" fill="url(#fade)"/></mask>
+    <!-- Shows what it is applied to only through a field of fine dots. -->
+    <filter id="stipple" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.95" numOctaves="2" seed="7" result="noise"/>
+      <feColorMatrix in="noise" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.2 0 0 0 -1.25" result="dots"/>
+      <feComposite in="SourceGraphic" in2="dots" operator="in"/>
+    </filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" seed="3"/>
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.6 0 0 0 -0.62"/>
+    </filter>
+    <!-- Pulls round shapes out of shape, so no two edges look alike. -->
+    <filter id="warp" x="-40%" y="-40%" width="180%" height="180%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0065 0.009" numOctaves="2" seed="11"/>
+      <feDisplacementMap in="SourceGraphic" scale="190" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"/></filter>
+  </defs>
+  <g clip-path="url(#card)" mask="url(#right)">
+    <g filter="url(#soft)" opacity="0.3">
+      <g filter="url(#warp)">
+        <ellipse cx="1000" cy="255" rx="255" ry="200" fill="url(#blue)" transform="rotate(-24 1000 255)"/>
+        <ellipse cx="1175" cy="115" rx="170" ry="115" fill="url(#green)" transform="rotate(18 1175 115)"/>
+        <ellipse cx="850" cy="405" rx="150" ry="90" fill="url(#blue)" opacity="0.7" transform="rotate(-12 850 405)"/>
+        <ellipse cx="1215" cy="365" rx="95" ry="70" fill="url(#green)" opacity="0.55"/>
+      </g>
     </g>
-    <g fill="#1b1c1f" stroke="#d6d9de" stroke-width="1.4">
-      <circle cx="-150" cy="-96" r="21"/><circle cx="128" cy="-124" r="14"/><circle cx="176" cy="30" r="24"/>
-      <circle cx="-112" cy="122" r="15"/><circle cx="84" cy="150" r="10"/><circle cx="-226" cy="-18" r="8"/><circle cx="204" cy="126" r="7"/>
+    <g filter="url(#stipple)">
+      <g filter="url(#warp)">
+        <ellipse cx="1000" cy="255" rx="255" ry="200" fill="url(#blue)" transform="rotate(-24 1000 255)"/>
+        <ellipse cx="1175" cy="115" rx="170" ry="115" fill="url(#green)" transform="rotate(18 1175 115)"/>
+        <ellipse cx="850" cy="405" rx="150" ry="90" fill="url(#blue)" opacity="0.7" transform="rotate(-12 850 405)"/>
+        <ellipse cx="1215" cy="365" rx="95" ry="70" fill="url(#green)" opacity="0.55"/>
+      </g>
     </g>
-    <g fill="none">
-      <circle cx="-150" cy="-96" r="9"/><circle cx="128" cy="-124" r="6"/><circle cx="176" cy="30" r="10"/>
-      <circle cx="-112" cy="122" r="6.5"/><circle cx="84" cy="150" r="4"/><circle cx="-226" cy="-18" r="3.2"/><circle cx="204" cy="126" r="3"/>
-    </g>
-    <circle r="32" fill="#7da2f5"/>
-    <circle cx="176" cy="30" r="31" fill="none" stroke="#8fe388" stroke-width="2"/>
   </g>
+  <!-- A loose graph over the glow: agents and who talks to whom. -->
+  <g clip-path="url(#card)" mask="url(#right)" opacity="0.42">
+    <g stroke="#e8ecf5" stroke-width="0.9" stroke-linecap="round" fill="none" opacity="0.55">
+      <path d="M1004 238L872 148M1004 238L1126 112M1004 238L1168 282M1004 238L906 352M1004 238L1062 388"/>
+      <path d="M872 148L792 214M872 148L938 66M1126 112L1218 58M1126 112L1168 282M1168 282L1236 352M906 352L812 398M1062 388L1150 424M938 66L1040 34"/>
+      <path d="M792 214L742 300M1218 58L1262 140M1236 352L1262 250" stroke-dasharray="2 5"/>
+    </g>
+    <g fill="#e8ecf5">
+      <circle cx="1004" cy="238" r="6.5"/><circle cx="872" cy="148" r="4"/><circle cx="1126" cy="112" r="4.5"/>
+      <circle cx="1168" cy="282" r="5"/><circle cx="906" cy="352" r="3.5"/><circle cx="1062" cy="388" r="3"/>
+      <circle cx="938" cy="66" r="2.5"/><circle cx="1218" cy="58" r="3"/><circle cx="812" cy="398" r="2.5"/>
+      <circle cx="1236" cy="352" r="2.5"/><circle cx="1150" cy="424" r="2"/><circle cx="1040" cy="34" r="2"/>
+    </g>
+    <g fill="none" stroke="#e8ecf5" stroke-width="0.9">
+      <circle cx="792" cy="214" r="4"/><circle cx="742" cy="300" r="2.5"/><circle cx="1262" cy="140" r="3"/>
+      <circle cx="1004" cy="238" r="13" opacity="0.6"/><circle cx="1168" cy="282" r="11" stroke="#8fe388" opacity="0.9"/>
+    </g>
+  </g>
+  <rect width="1280" height="460" clip-path="url(#card)" filter="url(#grain)" opacity="0.1"/>
   <g fill="#f4f5f6" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif">
     <g transform="translate(88 70) scale(0.34)">
       <path d="M22 10h14l14 14 14-14h14L50 38z"/><path d="M22 90h14l14-14 14 14h14L50 62z"/>
