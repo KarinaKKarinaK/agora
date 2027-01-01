@@ -10,6 +10,7 @@
 /* Geist, under the SIL Open Font License. See ui/geist-LICENSE.txt. */
 @font-face { font-family: "Geist"; src: url("/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
+  color-scheme: dark;
   --c-bg: 7, 7, 8; --c-ink: 214, 217, 222; --c-accent: 190, 238, 150; --c-person: 130, 170, 255; --on: #06130a;
   --grain: linear-gradient(155deg, #4a4d52 0%, #1d1e21 38%, #101113 62%, #3a3c41 100%); --grain-o: 0.4;
   --bg: rgb(var(--c-bg)); --panel: rgba(11, 11, 13, 0.9); --fill: rgba(255, 255, 255, 0.05); --fill2: rgba(255, 255, 255, 0.09); --line: rgba(255, 255, 255, 0.085);
@@ -29,11 +30,13 @@
   --fill: rgba(200, 211, 245, 0.07); --fill2: rgba(200, 211, 245, 0.12); --line: rgba(200, 211, 245, 0.09);
   --grain: linear-gradient(155deg, #5a6190 0%, #2a2d48 40%, #1f2136 62%, #4a5080 100%); --grain-o: 0.3;
 }
-[data-theme="copper"] {
-  --c-bg: 17, 9, 6; --c-ink: 230, 211, 197; --c-accent: 224, 163, 124; --c-person: 248, 235, 224; --on: #1c0d06;
-  --panel: rgba(27, 15, 10, 0.93); --ink: #e6d3c5; --bright: #f8ebe0; --muted: #a98f80; --faint: #6e574b;
-  --fill: rgba(255, 226, 204, 0.07); --fill2: rgba(255, 226, 204, 0.12); --line: rgba(255, 226, 204, 0.09);
-  --grain: linear-gradient(155deg, #7a5038 0%, #2e1a11 40%, #1d100a 62%, #5c3a28 100%); --grain-o: 0.45;
+/* Light: warm paper, not white. Ink is a soft brown and the one accent is clay. */
+[data-theme="sand"] {
+  color-scheme: light;
+  --c-bg: 243, 238, 228; --c-ink: 84, 74, 62; --c-accent: 160, 94, 60; --c-person: 78, 100, 138; --on: #fffaf2;
+  --panel: rgba(251, 248, 241, 0.94); --ink: #544a3e; --bright: #2b241c; --muted: #8b7f6f; --faint: #b0a593; --cyan: #3f6f7d;
+  --fill: rgba(84, 62, 36, 0.05); --fill2: rgba(84, 62, 36, 0.09); --line: rgba(84, 62, 36, 0.13);
+  --grain: linear-gradient(155deg, #c9bca4 0%, #e9e0d0 40%, #f3eee4 62%, #d3c6ae 100%); --grain-o: 0.35;
 }
 @supports (corner-shape: squircle) {
   :root { --k: 1.45; }
@@ -46,7 +49,7 @@ button, input, textarea { font: inherit; color: inherit; }
 button { cursor: default; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 3px solid rgba(var(--c-accent), 0.45); outline-offset: 1px; }
 ::selection { background: rgba(130, 170, 255, 0.32); }
-* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
+* { scrollbar-width: thin; scrollbar-color: rgba(var(--c-ink), 0.2) transparent; }
 
 /* Rough graphite grain over the whole window. The noise is a mask over a
    slow diagonal gradient, so the texture is even and only its tone drifts. */
@@ -77,7 +80,7 @@ button { cursor: default; background: none; border: 0; padding: 0; }
 .group { padding: 16px 8px 6px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
 .board { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: calc(6px * var(--k)); text-align: left; }
 .board:hover { background: var(--fill); }
-.board.on { background: rgba(255, 255, 255, 0.08); color: var(--bright); box-shadow: inset 2px 0 0 var(--green); }
+.board.on { background: var(--fill2); color: var(--bright); box-shadow: inset 2px 0 0 var(--green); }
 .board .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .board.more { color: var(--muted); }
@@ -124,7 +127,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 #clear:hover { background: var(--fill2); }
 #tabs { display: inline-flex; gap: 2px; margin-top: 12px; padding: 2px; background: var(--fill); border-radius: calc(8px * var(--k)); }
 #tabs button { height: 24px; padding: 0 12px; border-radius: calc(6px * var(--k)); color: var(--muted); font-size: 12px; }
-#tabs button.on { background: rgba(255, 255, 255, 0.11); color: var(--green); }
+#tabs button.on { background: var(--fill2); color: var(--green); }
 #messages { overflow-y: auto; padding: 2px 0 8px; }
 #messages .group { padding: 14px 18px 4px; }
 #about { margin-top: 10px; color: var(--muted); font-size: 12px; }
@@ -139,6 +142,13 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 #about li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #about li button { color: var(--ink); text-align: left; }
 #about li button:hover { color: var(--green); }
+#about .model { margin-top: 6px; color: var(--ink); }
+.stack select { width: 100%; height: 30px; margin-top: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--fill); color: var(--bright); font: inherit; }
+.stack .note { margin: 6px 18px 12px; color: var(--muted); font-size: 12px; }
+.stack a { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.stack .cmd { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.stack .cmd code { flex: 1; padding: 5px 8px; border-radius: 6px; background: var(--fill); color: var(--bright); font-size: 12px; overflow-x: auto; white-space: nowrap; }
+.stack .cmd button, .stack .get { margin-top: 6px; padding: 4px 10px; border-radius: 6px; background: var(--fill2); color: var(--ink); }
 #about li span:last-child { color: var(--faint); white-space: nowrap; }
 article footer .allow { color: var(--green); font-weight: 600; }
 article footer .deny { color: var(--bright); }
@@ -177,7 +187,7 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
 th { text-align: left; font-weight: 600; color: var(--muted); padding: 7px 10px 5px; white-space: nowrap; }
 td { padding: 6px 10px; vertical-align: top; }
 th, td { overflow-wrap: break-word; }
-tr:nth-child(even) td { background: rgba(255, 255, 255, 0.035); }
+tr:nth-child(even) td { background: var(--fill); }
 article footer { display: flex; gap: 12px; margin-top: 5px; color: var(--faint); font-size: 11.5px; }
 article footer button { color: var(--muted); }
 article footer button:hover { color: var(--bright); }
@@ -227,7 +237,7 @@ textarea {
 #themes button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--muted); }
 #themes [data-t="graphite"] { background: linear-gradient(135deg, #1a1b1d 50%, #beee96 50%); }
 #themes [data-t="navy"] { background: linear-gradient(135deg, #1f2133 50%, #82aaff 50%); }
-#themes [data-t="copper"] { background: linear-gradient(135deg, #2a1810 50%, #e0a37c 50%); }
+#themes [data-t="sand"] { background: linear-gradient(135deg, #f3eee4 50%, #a05e3c 50%); }
 article.ask { box-shadow: inset 2px 0 0 var(--green); }
 article.cur { background: var(--fill); }
 .tips .keys { color: var(--faint); }
@@ -265,7 +275,7 @@ h2 { font-size: 19px; font-weight: 400; letter-spacing: -0.025em; }
 body { background: var(--bg); }
 :root { --grain-o: 0.2; }
 [data-theme="navy"] { --grain-o: 0.16; }
-[data-theme="copper"] { --grain-o: 0.22; }
+[data-theme="sand"] { --grain-o: 0.28; }
 .panel { border-radius: calc(10px * var(--k)); }
 .group, .tips, #stats, #themes, .first { font: 11.5px var(--sans); text-transform: none; letter-spacing: 0; }
 .group { color: var(--muted); }
@@ -301,7 +311,7 @@ article.ask .first { color: var(--green); }
     <span>Theme</span>
     <button type="button" data-t="graphite" title="Graphite"></button>
     <button type="button" data-t="navy" title="Navy"></button>
-    <button type="button" data-t="copper" title="Copper"></button>
+    <button type="button" data-t="sand" title="Sand, a light theme"></button>
   </div>
 </nav>
 
@@ -391,7 +401,7 @@ async function refresh() {
       board = boards.length > 1 ? boards[0].name : '';
       setReply(null);
     }
-    const [graph, all, wait, clashes, asking, todo, page, past] = await Promise.all([
+    const [graph, all, wait, clashes, asking, todo, page, past, known, own] = await Promise.all([
       api('/api/graph?' + qs({ board })),
       api('/api/messages?' + qs({ board, agent: selected, limit: 200 })),
       api('/api/messages?' + qs({ board, waiting: 1, since: Date.now() - 3 * 864e5, limit: 200 })),
@@ -400,9 +410,13 @@ async function refresh() {
       api('/api/tasks?board=' + encodeURIComponent(board || '')),
       selected ? api('/api/agent?id=' + encodeURIComponent(selected)) : null,
       look === 'timeline' ? api('/api/messages?' + qs({ board, limit: 1000 })) : [],
+      api('/api/sorted'),
+      !selected && mode === 'stack' ? api('/api/stack') : null,
     ]);
     if (mine !== fetching) return;
     files = clashes;
+    sorted = new Map(known);
+    stack = own || stack;
     requests = new Map(asking.map((a) => [a.id, a]));
     tasks = todo;
     profile = page;
@@ -702,12 +716,14 @@ function fit(w, h) {
 }
 
 // The map takes its colours from the theme.
-let BLUE, GREEN, INK, BG;
+let BLUE, GREEN, INK, BG, STRONG;
 function setTheme(name) {
   document.documentElement.dataset.theme = name;
   localStorage.setItem('vespol.theme', name);
   const css = getComputedStyle(document.documentElement);
   [BG, INK, GREEN, BLUE] = ['--c-bg', '--c-ink', '--c-accent', '--c-person'].map((v) => css.getPropertyValue(v).trim());
+  STRONG = css.getPropertyValue('--bright').trim();
+  TONES = name === 'sand' ? TONES_LIGHT : TONES_DARK;
   for (const b of document.querySelectorAll('#themes button')) {
     b.classList.toggle('on', b.dataset.t === name);
     b.onclick = () => setTheme(b.dataset.t);
@@ -715,7 +731,10 @@ function setTheme(name) {
   dirty = true;
 }
 // With every board on screen, each project gets its own colour.
-const TONES = ['224, 175, 104', '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
+// Pale on the dark themes, deeper on the light one, so names stay readable.
+const TONES_DARK = ['224, 175, 104', '192, 153, 255', '134, 225, 252', '255, 199, 119', '252, 167, 234', '79, 214, 190'];
+const TONES_LIGHT = ['150, 100, 30', '110, 80, 170', '40, 115, 140', '170, 110, 40', '160, 80, 130', '30, 125, 105'];
+var TONES = TONES_DARK;
 function toneOf(name) {
   let h = 0;
   for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -843,7 +862,7 @@ function draw() {
     taken.push(box);
     ctx.globalAlpha = Math.min(1, n.grow * n.lit);
     ctx.strokeText(text, n.px, y);
-    ctx.fillStyle = strong ? '#f1f2f6' : `rgba(${INK}, 0.78)`;
+    ctx.fillStyle = strong ? STRONG : `rgba(${INK}, 0.78)`;
     ctx.fillText(text, n.px, y);
   }
   ctx.globalAlpha = 1;
@@ -902,7 +921,7 @@ function drawTimeline(left, right, bottom) {
     if (node) rows.push({ node, y });
     ctx.textAlign = 'right';
     ctx.font = `11.5px ${face}`;
-    ctx.fillStyle = strong ? '#f1f2f6' : since.has(row.id) ? `rgb(${GREEN})` : `rgba(${INK}, 0.7)`;
+    ctx.fillStyle = strong ? STRONG : since.has(row.id) ? `rgb(${GREEN})` : `rgba(${INK}, 0.7)`;
     ctx.fillText(cut(nameOf(row.id), 26), x0 - 16, y + 3.5);
     // A dotted line for the whole row, solid while the agent was at work.
     ctx.strokeStyle = `rgba(${INK}, ${strong ? 0.4 : 0.2})`;
@@ -1175,7 +1194,9 @@ function person(id, cls) {
 
 // A message that ends in a question, or came from a blocked session, asks
 // for an answer. The rest only report.
-const asks = (m) => m.body.startsWith('Needs you:') || m.body.slice(-400).includes('?');
+// Where the person's local helper model read the message, its answer counts.
+let sorted = new Map();
+const asks = (m) => m.body.startsWith('Needs you:') || (sorted.has(m.id) ? !!sorted.get(m.id) : m.body.slice(-400).includes('?'));
 
 function card(m, tag) {
   const head = el('header');
@@ -1270,6 +1291,12 @@ function showAbout() {
   aboutKey = key;
   const parts = [];
   const p = profile;
+  if (p.model) parts.push(el('div', 'model', p.local ? `${p.model}, on this machine, free` : p.model));
+  if (p.handoff) {
+    const stopped = el('div', 'model', 'Where it stopped: ' + p.handoff);
+    stopped.title = 'Summed up by your local helper model. Check it against the messages';
+    parts.push(stopped);
+  }
   if (p.fresh + p.cached + p.written) {
     const use = el('div', 'use');
     for (const [n, word, title] of [[p.fresh, 'read', 'Tokens read for the first time'], [p.cached, 'cached', 'Tokens read again from the cache, which cost far less'], [p.written, 'written', 'Tokens the model wrote']]) {
@@ -1319,16 +1346,100 @@ function showAbout() {
   box.hidden = !parts.length;
 }
 
+let stack = null, stackKey = '';
+const gb = (n) => (n >= 1e10 ? (n / 1e9).toFixed(0) + ' GB' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(0) + ' MB');
+
+// A command for the terminal, with a button that copies it. The page never
+// installs or downloads anything itself.
+function command(text) {
+  const row = el('div', 'cmd');
+  const copy = el('button', '', 'Copy');
+  copy.type = 'button';
+  copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); });
+  row.append(el('code', '', text), copy);
+  return row;
+}
+
+// What runs on this machine, and who does which job.
+function showStack() {
+  const box = $('messages');
+  if (!stack) { stackKey = ''; box.replaceChildren(el('div', 'empty', 'Looking at what runs on this machine.')); return; }
+  const key = JSON.stringify(stack);
+  if (key === stackKey && box.firstChild && box.firstChild.className === 'stack') return;
+  stackKey = key;
+  const s = stack, out = el('div', 'stack');
+  const card = (title, note, ...more) => {
+    const item = el('article'), head = el('header');
+    head.append(el('span', 'who agent', title));
+    if (note) head.append(el('time', '', note));
+    item.append(head, ...more);
+    return item;
+  };
+  out.append(el('div', 'group', 'Who does what'));
+  for (const r of s.roles) {
+    const pick = el('select');
+    pick.setAttribute('aria-label', 'Who takes ' + r.role);
+    pick.append(new Option('Nobody', ''));
+    for (const c of s.runners.filter((c) => c.roles.includes(r.role))) pick.append(new Option(c.id + (c.local ? ' (local, free)' : ' (paid)'), c.id));
+    if (r.runner && ![...pick.options].some((o) => o.value === r.runner)) {
+      // Set from the terminal with a command of the person's own. The page can show it, not write one.
+      const mine = new Option(r.runner + ' (your own command)', r.runner);
+      mine.disabled = true;
+      pick.append(mine);
+    }
+    pick.value = r.runner || '';
+    pick.onchange = () => api('/api/stack', { role: r.role, runner: pick.value }).then(refresh, (e) => { $('hint').textContent = e.message; refresh(); });
+    out.append(card(r.role, r.runner ? (r.local ? 'Local, free' : 'Paid') : 'Not set', el('div', 'text', r.what), pick));
+  }
+  for (const t of s.tries) out.append(el('div', 'note', `Past 30 days: ${t.runner} passed the check on ${t.passed} of ${t.passed + t.failed} tries.`));
+
+  out.append(el('div', 'group', 'Local models'));
+  const used = s.models.reduce((n, m) => n + m.bytes, 0);
+  out.append(el('div', 'note', `${s.models.length} ${plural(s.models.length, 'model')} take ${gb(used)}.` + (s.disk_free != null ? ` ${gb(s.disk_free)} free on disk.` : '') + (s.memory ? ` ${gb(s.memory)} of memory.` : '')));
+  for (const m of s.models) out.append(card(m.name, gb(m.bytes), el('div', 'text', [m.params, m.quant].filter(Boolean).join(' '))));
+  for (const [name, what] of s.suggested) {
+    const more = el('div');
+    const get = el('button', 'get', 'How big is it?');
+    get.type = 'button';
+    get.onclick = () => {
+      get.disabled = true;
+      api('/api/size?model=' + encodeURIComponent(name)).then((z) => {
+        more.replaceChildren(el('div', 'text', `A download of ${gb(z.bytes)}.` + (z.free != null ? ` You have ${gb(z.free)} free.` : '') + ' It starts from your terminal, which asks you twice:'), command('vespol pull ' + name));
+      }, (e) => more.replaceChildren(el('div', 'text', e.message)));
+    };
+    more.append(get);
+    out.append(card(name, 'Not here', el('div', 'text', what), more));
+  }
+
+  out.append(el('div', 'group', 'Tools'));
+  for (const t of s.tools) {
+    const state = !t.installed ? 'Not installed' : t.running === false ? 'Installed, not running' : t.running ? 'Running' : 'Installed';
+    const link = el('a', '', t.repo.replace('https://', ''));
+    link.href = t.repo;
+    link.target = '_blank';
+    link.rel = 'noreferrer noopener';
+    const parts = [el('div', 'text', t.what), link];
+    if (!t.installed) parts.push(el('div', 'text', 'Install it from your terminal. It shows the command and asks you twice:'), command('vespol setup ' + t.name));
+    out.append(card(t.name, state, ...parts));
+  }
+
+  out.append(el('div', 'group', `What agents can do through MCP (${s.mcp.length})`));
+  for (const [name, what] of s.mcp) out.append(card(name, '', el('div', 'text', what.split('. ')[0].replace(/\.$/, '') + '.')));
+  out.append(el('div', 'note', 'Try one yourself: vespol tools'));
+  box.replaceChildren(out);
+}
+
 function showMessages(list) {
+  const own = !selected && mode === 'stack';
   const inbox = !selected && mode === 'waiting', trace = !selected && mode === 'trace', clash = !selected && mode === 'files', todo = !selected && mode === 'tasks';
   $('body').placeholder = todo ? 'Add a task' : 'Write a message';
   showAbout();
   $('trace').hidden = !trace;
   const count = `${list.length === 200 ? 'Latest 200' : list.length} ${plural(list.length, 'message')}`;
-  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : clash ? 'Shared Files' : todo ? 'Tasks' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
+  $('title').textContent = selected ? nameOf(selected) : inbox ? 'Waiting for You' : trace ? 'Trace a Claim' : clash ? 'Shared Files' : todo ? 'Tasks' : own ? 'Your Stack' : board ? board.slice(board.indexOf('/') + 1) : 'Everything';
   $('sub').textContent = selected
     ? (nameOf(selected) !== selected ? selected + ' \u00b7 ' : '') + count + tokensOf(selected)
-    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : todo ? 'What agents and people are working on. Add one in the box below' : count;
+    : inbox ? 'From the past three days: what each agent last told a person, with no answer yet' : trace ? 'Who said it first, and who repeated it' : clash ? 'Changed by more than one agent in the past day, on any board' : todo ? 'What agents and people are working on. Add one in the box below' : own ? 'What runs on this machine, and who does which job' : count;
   $('clear').hidden = !selected;
   const tab = (id, text) => {
     const button = el('button', mode === id && !selected ? 'on' : '', text);
@@ -1337,7 +1448,13 @@ function showMessages(list) {
     return button;
   };
   $('tabs').hidden = !!selected;
-  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), tab('tasks', `Tasks ${tasks.filter((t) => t.state !== 'done').length}`), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+  $('tabs').replaceChildren(tab('waiting', `Waiting ${waiting.length === 200 ? '200+' : waiting.length}`), tab('all', 'All Messages'), tab('trace', 'Trace'), tab('tasks', `Tasks ${tasks.filter((t) => t.state !== 'done').length}`), tab('stack', 'Stack'), ...(files.length || clash ? [tab('files', `Files ${files.length}`)] : []));
+
+  if (own) {
+    shown = '';
+    showStack();
+    return;
+  }
 
   if (todo) {
     shown = '';
@@ -1457,7 +1574,8 @@ document.addEventListener('keydown', (ev) => {
 // The address remembers the board, so a link opens the same view.
 if (location.hash.length > 1) board = location.hash === '#*' ? '' : decodeURIComponent(location.hash.slice(1));
 $('name').value = localStorage.getItem('vespol.name') || '';
-setTheme(['navy', 'copper'].includes(localStorage.getItem('vespol.theme')) ? localStorage.getItem('vespol.theme') : 'graphite');
+// The saved choice, or on a first visit the light theme where the system asks for light.
+setTheme(['graphite', 'navy', 'sand'].includes(localStorage.getItem('vespol.theme')) ? localStorage.getItem('vespol.theme') : matchMedia('(prefers-color-scheme: light)').matches ? 'sand' : 'graphite');
 setReply(null);
 refresh();
 // Ask often whether anything changed, and fetch the rest only when it did.
