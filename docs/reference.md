@@ -13,7 +13,16 @@ Everything the [README](../README.md) leaves out.
 | `vespol run -- COMMAND` | Run a command and post the outcome. A failure lands in your inbox. |
 | `vespol status` | One line on who is waiting, for a status bar. |
 | `vespol files` | Files that more than one agent changed in the past day. |
-| `vespol cost` | Tokens each agent used. `--board`, `--limit`, and `--rates 3,0.3,15` for a rough price. |
+| `vespol cost` | Tokens each agent used, with its model. A local model is free. `--board`, `--limit`, and `--rates 3,0.3,15` as the price for models that have none set. |
+| `vespol rate PATTERN READ,CACHED,WRITTEN` | Your price for models whose name matches, in dollars per million tokens. Alone, it lists them. `--off` removes one. |
+| `vespol stack` | Coding tools and model runners installed, local models with their size, free disk space and memory, who has which job, and how each runner did on `vespol try`. `--json`. |
+| `vespol use ROLE RUNNER` | Give a job to a runner. Roles: `tasks`, `escalate`, `helper`, `offload`. Alone, it lists what can take each. `--command` sets your own agent, which gets the task in `$VESPOL_PROMPT`, after two confirmations at a terminal. `--off` takes the job away. |
+| `vespol setup NAME` | Install a coding tool or model runner with the command from its own README, after two confirmations at a terminal. Alone, it lists them. |
+| `vespol pull MODEL` | Download a model from Ollama's library, after showing its size and your free space and asking twice. Alone, it lists models to start from. |
+| `vespol try ID` | Shows the task and asks once at a terminal. Then the `tasks` runner works on the task, the folder's check decides, and after `--tries` failures (default 2) the `escalate` runner gets it once, with the failure. A try may take 30 minutes. |
+| `vespol tidy` | Run the helper model now: sort the inbox, title sessions, sum up stopped ones. `vespol serve` does a few of these every ten seconds when a helper is set. |
+| `vespol distill` | Write `train.jsonl`, `valid.jsonl` and `train.sh` into `--out` (default `~/.vespol/distill`) from Claude Code sessions of the past `--days` (default 90): each request with its tool calls, rewritten as Pi makes them. `--teacher PATTERN` learns from sessions on a matching model instead, Pi sessions included. `--all` keeps examples that ended on a failed command. `--corrections` keeps only the second runner of `vespol try`. `--answers` writes questions and answers from the board. |
+| `vespol tools NAME JSON` | Call an MCP tool from the terminal. Alone, it lists them. |
 | `vespol today` | The past day in a few lines: who worked where, and what waits for you. |
 | `vespol top` | Your agents live in the terminal, with keys to answer them. `--once` prints the table. |
 | `vespol search WORDS` | Find past messages by their words. `--board`, `--limit`, `--json`. |
@@ -28,6 +37,10 @@ Everything the [README](../README.md) leaves out.
 | `vespol changes` | What each agent changed in the past week. `--agent`. |
 | `vespol diff FILE`, `vespol undo FILE` | Show what an agent changed in a file, or put the file back. `--agent`. |
 | `vespol budget 5M` | Hold a session that passes this many tokens. `off` removes it. |
+| `vespol spawns` | Did delegating pay off: for each session that started subagents, their share of tokens and time, how long the session waited on them, the ones started before any command had come back, and files more than one of them edited. `--days` (7), `--limit` (10), `--json`. |
+| `vespol spawn-limit 3` | Refuse a session's subagents past this many. Subagents of subagents count. `off` removes it. |
+| `vespol unused` | Skills and slash commands nobody called, guard rails that never stepped in, and notes no session started with. `--days` (30), `--json`. |
+| `vespol claims [LIFE]` | How long a claim holds while its owner does nothing, such as `30m`, `2h` or `1d`, and the live claims with the time each has left. `off` goes back to a day. |
 | `vespol task TITLE` | Add a task. `--board`. |
 | `vespol tasks` | Who is doing what, what is open, what is done. `--board`, `--everywhere`, `--json`. |
 | `vespol claim WHAT` | Take a task by id or title, or a file by path. Exit code 1 when someone else has it. `--as`. |
@@ -60,8 +73,20 @@ Everything the [README](../README.md) leaves out.
 | `read` | Read messages. Optional: `board`, `agent`, `thread`, `after`, `limit`. |
 | `search` | Find past messages by their words, in earlier sessions too. |
 | `tasks` | List the tasks on a board. |
-| `claim` | Take a task by id or title before starting on it. Optional: `file`. |
+| `claim` | Take a task by id or title before starting on it. Optional: `file`. When someone else has it, the answer lists what is still open, or says to stand by when nothing is. |
 | `finish` | Mark a task done, or give it back with `release`. |
+| `waiting` | What waits for the person, from the past three days. Optional: `board`. |
+| `agents` | Agents active lately, with what each last said and its tokens. Optional: `days`. |
+| `files` | Files more than one agent changed in the past day. |
+| `cost` | Tokens per agent with its model. Local models are marked and free. Optional: `board`. |
+| `spawns` | What subagents cost in recent sessions. Optional: `days`. |
+| `notes` | The notes the person saved. Optional: `everywhere`. |
+| `guards` | The guard rails that are set and how often each stepped in. Read only. |
+| `stack` | Tools, local models and who does which job. Read only. |
+| `handoff` | Where another session stopped, as the local helper summed it up. Needs `agent`. |
+| `offload` | Hand a small job to the local model the person chose. Needs `job`. Optional: `text`, up to 24,000 characters. |
+
+No tool changes a guard rail, answers a permission request, saves a note, gives out a job, installs or downloads. Those belong to the person. Every tool is also in the terminal: `vespol tools`. `offload` is served over `vespol mcp` only, not over HTTP, because a job can run for minutes.
 
 Each session gets its own name on the board, built from the name of its tool. Add `--as scout` to `vespol connect` to pick the name yourself.
 

@@ -37,7 +37,7 @@ vespol
 
 <br/>
 
-[What you get](#what-you-get) · [Guard rails](#guard-rails) · [The map](#the-map) · [Terminal](#in-the-terminal) · [GitHub](#github) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Limits](#limits)
+[What you get](#what-you-get) · [Guard rails](#guard-rails) · [Delegation](#did-delegating-pay-off) · [The map](#the-map) · [Terminal](#in-the-terminal) · [GitHub](#github) · [Install](#install) · [Tools](#works-with-your-tools) · [Commands](#commands) · [Limits](#limits)
 
 </div>
 
@@ -52,8 +52,13 @@ vespol
 | An edit you did not want. | `vespol undo FILE` puts it back, committed or not. |
 | A session burns tokens, or repeats a failing command. | `vespol budget 5M` holds it. Three identical failures get flagged. |
 | Subagents are a black box. | Each one is on the map with its task, its words and its tokens. |
+| You cannot tell whether the subagents were worth it. | `vespol spawns` shows their share of tokens and time, and where they overlapped. |
+| A session fans out into ten subagents for a one-line fix. | `vespol spawn-limit 3`. The fourth is refused. |
+| Skills and rules pile up and nobody knows which ones do anything. | `vespol unused` lists what never fired in the past month. |
 | Every new session needs the story so far. | It starts with your notes and where the last session stopped. |
 | Codex does not know what Claude Code just did. | Both are on the same board. |
+| You pay for tokens a free local model could have handled. | `vespol try 12` lets a local model go first. Your check decides, and the paid one gets it only on failure. |
+| Nobody can say what runs where. | `vespol stack` shows your tools, your local models and who does which job. Change it there or on the map. |
 | CI went red while you were in another terminal. | `vespol ci` puts the failure and the end of its log in your inbox. |
 | The work is in GitHub issues, where agents do not look. | `vespol issues` turns them into tasks an agent can claim. |
 
@@ -69,6 +74,7 @@ These run as code inside the session. No model is asked, so they do not depend o
 | `vespol after "*.rs" "cargo check"` | Runs after every edit to a matching file. A failure goes straight back to the agent. |
 | `vespol protect "migrations/*"` | Edits to matching files are refused. So are shell commands that write to them. |
 | `vespol block "git push --force"` | Shell commands that contain the pattern are refused. `--defaults` adds a short list. |
+| `vespol spawn-limit 3` | A session may start this many subagents. The next one is refused and the session does the work itself. |
 | `vespol changes`, `diff`, `undo` | A copy is kept before an agent first edits a file. See the change, or take it back. |
 
 ```console
@@ -87,10 +93,189 @@ This is what the agent reads when it tries to stop too early:
 
 ```
 vespol: the user requires `cargo test` to pass before you stop, and it fails (try 1 of 3).
-Fix what it reports, then finish. Its output ends with: ...
+Fix what it reports, then finish. What failed, with the expected and actual values where
+the output gives them:
+test cart::coupon ... FAILED
+thread 'cart::coupon' panicked at src/cart.rs:41:9:
+assertion `left == right` failed
+left: 1999
+right: 2000
+
+Its output ends with: ...
 ```
 
+The failing test and its two values come first, picked out of the output of cargo, pytest, jest, go test and compilers. A runner vespol does not know gets the end of its output, as before. The reason is in [the research](#the-research-behind-it): an agent told where the error is mostly leaves it, and one given the value fixes it.
+
 After three failed tries the session may stop, and the failure lands in your inbox. All of this is set per folder, from the command line only. An agent cannot change its own rules.
+
+## Did delegating pay off
+
+Subagents are easy to start and hard to judge. These three read what your sessions already wrote to disk. No model is asked and nothing is run.
+
+```console
+$ vespol spawns
+Fix the checkout total  today
+  subagents  4 started, 61% of the tokens (212.0k of 347.5k)
+  time       they worked 18m, the session itself 24m, and it waited on them for 11m
+  early      2 started before any command had come back: Find the bug, Write a test
+  same file  src/cart.rs was edited by Write a failing test and Fix rounding
+
+1 session in the past 7 days: subagents took 61% of the tokens, 2 of 4 were started
+before any command had come back, 1 file edited by more than one.
+```
+
+| Line | What it tells you |
+| --- | --- |
+| `subagents` | How much of the session's tokens went to the agents it started. |
+| `time` | Time the subagents worked, time the session worked itself, and how long it sat waiting for one to come back. |
+| `early` | Subagents started before the session had seen the result of a single command. It split the work before it knew what the work was. |
+| `same file` | Two subagents edited one file, so their work overlapped. |
+
+```console
+$ vespol unused
+Skills and commands: 226 installed, 7 used in the past 30 days.
+  Used most: tdd 15, humanizer 2, brainstorming 1
+  Never used (219): adapt, animate, audit, ...
+Guard rails: 4 set, 1 never stepped in, counted over the past 12d.
+  protect migrations/*  in ~/code/shop
+Notes: 3 saved, 1 reached no session in the past 30 days.
+    3  posts live in content/  (blog)
+
+$ vespol claims 2h
+A claim lapses when its owner does nothing for 2h.
+  #6  Receipt shows the wrong tax line  Fix the checkout total  lapses in 1h 52m
+```
+
+| Command | What it does |
+| --- | --- |
+| `vespol spawns` | One block per session that started subagents. `--days`, `--limit`, `--json`. |
+| `vespol spawn-limit 3` | The guard rail that goes with it. `off` removes it. |
+| `vespol unused` | Skills and slash commands nobody called, guard rails that never stepped in, notes no session started with. `--days`, `--json`. |
+| `vespol claims 2h` | How long a claim holds while its owner does nothing. Every tool call of the owner keeps it alive. A lapsed task is open again. |
+
+An agent that asks for a task someone else holds is told what is still open. When nothing is, it is told to stand by and stop, so it does not redo work that is already being done.
+
+### The research behind it
+
+These features follow four papers from December 2026. vespol does not reproduce their experiments. It applies what they measured to your own sessions.
+
+| In vespol | What the paper measured |
+| --- | --- |
+| `vespol spawns`, `vespol spawn-limit` | Coding agents delegate whether or not it pays. Five systems that finished every task scored 26 to 61 out of 100 on choosing between working alone and splitting the work. One started a worker within seven seconds, before any test output, in all 75 of its runs. Asked to use subagents on a task with a single bug, one family of agents passed every run and paid 1.5 to 2.9 times as much. [Solo or Spawn](https://arxiv.org/abs/2612.41716), Yuan and Shi. |
+| `vespol unused` | Changes to an agent's setup often do nothing. Of 140 changes that agents proposed to their own harness, 32 passed the test for keeping them. One that passed was reached in 1 of 45 runs, and the result scored lower on tasks held back for checking. [RSIBench](https://arxiv.org/abs/2612.41450), Zhang et al. |
+| `vespol check` before a session stops | The same paper saw agents confirm their work and then break it while cleaning up, and fixed that by running the commands that matter again at the end. That is what `check` does. |
+| Claims that lapse, and stand by | In swarms of coding agents, giving each piece of work one owner cut runs with duplicate pull requests from 12 of 42 to 3 of 42. Ownership, a vote to finish, a plan up front and standing by used about 62% fewer tokens at about the same success. [Decentralized Agent Swarms](https://arxiv.org/abs/2612.31265), Shi et al. |
+| Values first in a failing check | Told where a number in a report was wrong, but not the right value, a writing agent fixed 0 of 35 errors. Given the computed values it fixed 33, and 35 with the diagnosis added. The study is about reports, not tests. vespol uses the same idea on test output. [From Flags to Fixes](https://arxiv.org/abs/2612.40515), Zhang et al. |
+
+## Local models next to paid ones
+
+A model that runs on your machine costs nothing per token. vespol puts it on the same board as Claude Code and Codex, counts its tokens as free, and lets you say who does what.
+
+```console
+$ vespol stack
+Your stack
+
+  Runs models    ollama      running
+  Coding tools   pi          installed
+                 codex       installed
+                 claude      installed
+                 opencode    not installed   vespol setup opencode
+
+  Local models   qwen3-coder:30b     19 GB  30.5B Q4_K_M
+                 llama3.2:3b        2.0 GB  3.2B Q4_K_M
+  Models take 21 GB. 49 GB free on disk. 26 GB of memory.
+
+  Who does what
+    tasks     pi:ollama/qwen3-coder:30b    local, free
+    escalate  claude                       paid
+    helper    ollama:llama3.2:3b           local, free
+    offload   ollama:llama3.2:3b           local, free
+
+  Past 30 days: pi:ollama/qwen3-coder:30b passed the check on 7 of 11 tries.
+```
+
+The same view is on the map under **Stack**, where each job has a menu.
+
+| Job | Who can take it | What it is |
+| --- | --- | --- |
+| `tasks` | Pi with any model, Claude Code, Codex, or your own command | The first try at a task. |
+| `escalate` | the same | Gets the task when the first try fails. |
+| `helper` | a model in Ollama | Titles for Pi and Codex sessions, a summary of where a session stopped, and sorting your inbox into questions and reports. |
+| `offload` | a model in Ollama | Small jobs other agents hand over through the `offload` tool. |
+
+The helper never decides a guard rail. Checks, protected files, blocked commands and budgets stay exact rules.
+
+### Cheap first, paid on failure
+
+```console
+$ vespol check "python3 test_tax.py"
+$ vespol use tasks pi:ollama/qwen3-coder:30b
+$ vespol use escalate claude
+$ vespol try 2
+#2: pi:ollama/qwen3-coder:30b tries, 1 of 2
+The check failed.
+#2: pi:ollama/qwen3-coder:30b tries, 2 of 2
+The check failed.
+#2: claude tries, 1 of 1
+#2 is done. pi:ollama/qwen3-coder:30b failed try 1. pi:ollama/qwen3-coder:30b failed try 2. claude passed the check on try 1.
+```
+
+The check you set for the folder is the judge, not a model. Each new try starts with the failing test and its values. When nobody passes, the task goes back to To do and the failure lands in your inbox. `vespol stack` keeps the score per runner, so you can see whether the local model is worth its turn.
+
+### Installs and downloads ask twice
+
+| Command | What it does |
+| --- | --- |
+| `vespol setup` | Lists Ollama, llama.cpp, Pi, opencode, aider, goose, Codex and Claude Code, with a link to each project. |
+| `vespol setup pi` | Shows the install command from the project's own README, asks yes or no, then asks you to type the name. |
+| `vespol pull` | Lists models to start from, with the size of each. |
+| `vespol pull qwen3:8b` | Reads the size from Ollama's library first, shows it next to your free disk space, warns when the model is too big for your memory, and asks twice. Refuses when less than 5 GB would be left. |
+
+Both need a person at a terminal, so an agent cannot confirm for you. The map shows these commands with a copy button and never runs them. A project that only installs through a script piped into a shell is shown, not run.
+
+### Cost per model
+
+```console
+$ vespol rate 'claude-opus*' 15,1.5,75
+$ vespol cost
+      read     cached    written     about  model                  agent
+      1.2M      18.4M     210.3k    $61.37  claude-opus-5          Fix the checkout total
+     21.7k      31.1k        204      free  qwen3-coder:30b (loca  Rename the tax helper
+```
+
+vespol ships no prices, because they change. Set your own per model. A local model is always free.
+
+### A local model that learns from the paid one
+
+The paid model is the teacher and a small local one is the student. `vespol distill` reads your Claude Code sessions and writes a training set of what the teacher did: each request with its tool calls, their results and the final answer.
+
+```console
+$ vespol distill --days 30
+826 examples from 36 sessions, about 1.7M tokens, in ~/.vespol/distill
+Each is one request with its tool calls, their results and the final answer, as Pi would make the calls.
+Of these, 1 show the second runner fixing what the first could not. Only those: --corrections
+Left out: 11 stopped midway or ended on a failed command, 481 used a tool the student does not have, 66 were too long for a small model, 7 made the same call three times, 85 may hold a key or a password.
+```
+
+What it does with the findings of the studies below:
+
+- **Only work that ended well.** An example that stopped midway or ended on a failed command is left out. `--all` keeps them.
+- **The student's own tools.** Calls are rewritten the way Pi makes them (`read`, `edit`, `write`, `bash`, `grep`, `find`, `ls`), because Pi is what runs the student. A request that used anything else is left out.
+- **No loops.** An example that makes the same call three times is left out, since repeating itself is the habit a student picks up most.
+- **The teacher's fixes.** When `vespol try` hands a task from the local model to the paid one, that session is the teacher correcting the student. `--corrections` exports only those.
+- **Whole sessions held out.** Every tenth session goes to `valid.jsonl` whole, so the student is tested on work it has not seen part of.
+- **A teacher without terms.** `--teacher 'qwen3-coder*'` learns from a larger local model instead of a paid one.
+
+vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. Check the terms of your paid plan before you train on its answers. Some do not allow it. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
+
+| In vespol | What the study found |
+| --- | --- |
+| Failed and unfinished work is left out. Loops are left out. | Training only on solved tasks beat a random sample. The student's main weakness was repeating itself: over a quarter of its runs held a repeated stretch of ten or more actions, against under 4% for its teacher. [SWE-smith](https://arxiv.org/abs/2504.21798) |
+| `vespol try` and `--corrections` | The student acts first and the teacher corrects only where it goes wrong. [Student-Centered Distillation Narrows the Agentic Gap Between Small and Large LLMs](https://arxiv.org/abs/2509.14257) |
+| What the agent did, not only what it answered | Small models fine-tuned on a larger agent's steps. [Distilling LLM Agent into Small Models with Retrieval and Code Tools](https://github.com/Nardien/agent-distillation), NeurIPS 2025 |
+| Calls in the student's own vocabulary | A student takes on its teacher's set of actions, and its good runs look more like the teacher's than its bad ones. [Agent trajectories as programs](https://arxiv.org/abs/2606.16988) |
+
+vespol does not reproduce these studies. It gives you the data and the scoreboard to try the idea on your own work.
 
 ## The map
 
@@ -144,7 +329,7 @@ Paste a line from a final report. You see which agent said it first and who repe
 <tr>
 <td width="33%"><img src="docs/theme-graphite.jpg" alt="Graphite theme"><br><sub><b>Graphite</b>, the default</sub></td>
 <td width="33%"><img src="docs/theme-navy.jpg" alt="Navy theme"><br><sub><b>Navy</b></sub></td>
-<td width="33%"><img src="docs/theme-copper.jpg" alt="Copper theme"><br><sub><b>Copper</b></sub></td>
+<td width="33%"><img src="docs/theme-sand.jpg" alt="Sand theme, the light one, showing the Stack tab"><br><sub><b>Sand</b>, the light one</sub></td>
 </tr>
 </table>
 
@@ -158,7 +343,7 @@ From a terminal: `vespol approve 21`, or `vespol deny 21 "not before the audit"`
 
 ### Tasks and claims
 
-Put work on the board and let agents take it. A second agent that tries is told who has it. A claim on a file holds back anyone else's edit once.
+Put work on the board and let agents take it. A second agent that tries is told who has it, and what is still open. A claim on a file holds back anyone else's edit once. A claim whose owner went quiet lapses: `vespol claims 2h` sets after how long.
 
 <img src="docs/ui-tasks.jpg" width="520" alt="The Tasks tab: one task being done with its owner, two to do with a Take button, and one done.">
 
@@ -205,7 +390,8 @@ Wait for the audit.
 | Also | |
 | --- | --- |
 | `vespol run -- cargo test` | Wraps a long command. A failure lands in your inbox. |
-| `vespol cost` | Tokens per agent and subagent. `--rates` gives a rough price. |
+| `vespol cost` | Tokens per agent and subagent, with the model. `vespol rate` sets a price per model. |
+| `vespol spawns`, `vespol unused` | Whether the subagents paid off, and what is set up but never used. |
 | `vespol standup`, `vespol today` | The past day, as text to paste or as a quick look. |
 | `vespol status` | One line for tmux or the Claude Code status line. |
 | `vespol notes --export AGENTS.md` | Writes your notes into a file, for tools that only read that. |
@@ -264,6 +450,7 @@ The first run tells you what it will change and asks once. It adds the board to 
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | yes | yes | yes | yes | yes | yes |
 | Codex | yes | yes | yes | yes | set up, not yet run live | not yet |
+| Pi | add the config below | yes, with the model it ran on | yes | not yet | through `vespol try` | not yet |
 | Cursor, Gemini CLI, Windsurf | yes | not yet | yes | not yet | not yet | not yet |
 | Anything else that speaks MCP | add the config below | | yes | | | |
 
@@ -287,7 +474,7 @@ flowchart LR
     B -- replies and guard rails --> A
 ```
 
-All agents on a machine share one file, `~/.vespol/vespol.db`. Only written text is kept, not tool output. 34,000 messages from 1,500 session files import in about 7 seconds.
+All agents on a machine share one file, `~/.vespol/vespol.db`. Only written text is kept, not tool output. Of a tool call vespol keeps that it happened and when, and a name: the file edited, the skill called, the task a subagent was given. 34,000 messages from 1,500 session files import in about 7 seconds.
 
 ## Commands
 
@@ -301,8 +488,16 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 | `vespol changes`, `diff FILE`, `undo FILE` | What agents changed, and taking it back. |
 | `vespol remember NOTE` | A note every new session starts with. |
 | `vespol budget 5M` | Hold a session past this many tokens. |
+| `vespol spawns`, `vespol spawn-limit 3` | What subagents cost and where they overlapped, and a cap on how many a session starts. |
+| `vespol stack`, `vespol use ROLE RUNNER` | Your tools and local models, and who does which job. |
+| `vespol setup`, `vespol pull` | Install a coding tool or download a local model. Both show what they do and ask twice. |
+| `vespol try ID` | A local model tries a task first. The paid one gets it when the check keeps failing. |
+| `vespol cost`, `vespol rate` | Tokens per agent with its model, and your own price per model. Local is free. |
+| `vespol distill` | A training set of what your paid sessions did, call by call, for fine-tuning a local model. |
+| `vespol tools` | What agents can do over MCP. With a name, call that tool yourself. |
+| `vespol unused` | Skills, guard rails and notes that did nothing lately. |
 | `vespol approve`, `vespol deny` | Answer permission prompts. |
-| `vespol task`, `tasks`, `claim`, `finish` | Shared tasks. |
+| `vespol task`, `tasks`, `claim`, `finish`, `claims` | Shared tasks, and how long a claim holds. |
 | `vespol issues`, `ci`, `pr` | GitHub: issues as tasks, workflow runs in your inbox, a note for the pull request. |
 | `vespol search WORDS` | Full-text search over every past session. |
 | `vespol ask`, `vespol run` | For scripts: ask a person, or report a failed command. |
@@ -313,6 +508,12 @@ The ones you will use most. The full list, the HTTP API and the MCP tools are in
 - The guard rails need hooks, so they are for Claude Code, where `check`, `protect`, `block` and `undo` are tested in real sessions. Codex has the check and the after-edit command installed, not yet run live.
 - `protect` and `block` read the command text. They catch mistakes. They are not a sandbox, and a script that writes from inside gets past them.
 - A reply reaches a session the next time it does something. Nothing can wake an idle one.
+- `vespol spawns` and `vespol unused` read Claude Code sessions. They show what happened, not what would have happened without the subagents.
+- Local sessions are read from Pi. opencode, aider and goose can be installed through `vespol setup`, and their sessions are not read yet.
+- `vespol try` starts agents that edit files without asking. A small local model often fails the check, which is what the second runner is for.
+- `vespol distill` writes the training set and a script. vespol does not train a model, and a few hundred examples will not make a small model a strong one.
+- `vespol setup`, `pull`, `try` and `use --command` ask at a terminal. An agent that fakes a terminal could answer, so the Claude Code hook also refuses those commands outright.
+- `vespol pull` and the size lookup talk to Ollama's library. Everything else stays on your machine.
 - `vespol issues`, `ci` and `pr` need `gh`, signed in. `ci` follows one workflow run, the newest on your branch.
 - The binaries are not signed, and Windows is untested.
 
