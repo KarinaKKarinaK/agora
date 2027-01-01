@@ -186,9 +186,9 @@ enum Cmd {
     },
     /// Write a training set from your paid sessions, to fine-tune a local model on. Stays on this machine
     Distill {
-        /// How far back to go
-        #[arg(long, default_value_t = 90)]
-        days: i64,
+        /// How far back to go [default: 90, or what you set on the Stack tab]
+        #[arg(long)]
+        days: Option<i64>,
         /// The folder for train.jsonl and valid.jsonl [default: ~/.vespol/distill]
         #[arg(long)]
         out: Option<PathBuf>,
@@ -863,17 +863,20 @@ fn run() -> Result<()> {
             all,
             corrections,
             answers,
-        }) => local::distill(
-            &store,
-            &out.unwrap_or_else(|| home().join(".vespol").join("distill")),
-            answers,
-            vespol::distill::steps::Options {
-                since: now_ms() - days.clamp(1, 3650) * 86_400_000,
-                teacher,
-                all,
-                corrections,
-            },
-        )?,
+        }) => {
+            // Flags win over what was saved on the Stack tab.
+            let mut saved = store.distill_settings()?;
+            saved.days = days.unwrap_or(saved.days);
+            saved.teacher = teacher.unwrap_or(saved.teacher);
+            saved.all |= all;
+            saved.corrections |= corrections;
+            local::distill(
+                &store,
+                &out.unwrap_or_else(|| home().join(".vespol").join("distill")),
+                answers || saved.answers,
+                saved.options(now_ms()),
+            )?
+        }
         Some(Cmd::Tools { name, args }) => local::tools(&store, name.as_deref(), args.as_deref())?,
         Some(Cmd::Spawns { days, limit, json }) => commands::spawns(&store, days, limit, json)?,
         Some(Cmd::SpawnLimit { limit }) => commands::spawn_limit(&store, limit.as_deref())?,

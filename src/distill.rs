@@ -10,7 +10,7 @@
 use crate::Result;
 use crate::stack::is_local;
 use crate::store::{Query, Store};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Text that looks like it holds a key or a password. An example with any
@@ -85,6 +85,78 @@ pub fn secret(text: &str) -> bool {
             .is_some_and(|(who, _)| who.contains(':'))
     });
     key || login || MARKS.iter().any(|mark| low.contains(mark))
+}
+
+/// What `vespol distill` does when no flags are given. Set on the Stack
+/// tab, kept on the board.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub days: i64,
+    /// A model pattern such as `qwen3-coder*`. Empty means Claude Code.
+    pub teacher: String,
+    pub all: bool,
+    pub corrections: bool,
+    pub answers: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            days: 90,
+            teacher: String::new(),
+            all: false,
+            corrections: false,
+            answers: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn options(&self, now: i64) -> steps::Options {
+        steps::Options {
+            since: now - self.days.clamp(1, 3650) * 86_400_000,
+            teacher: (!self.teacher.is_empty()).then(|| self.teacher.clone()),
+            all: self.all,
+            corrections: self.corrections,
+        }
+    }
+}
+
+impl Store {
+    pub fn distill_settings(&self) -> Result<Settings> {
+        Ok(self
+            .rules("", "distill")?
+            .first()
+            .and_then(|(_, saved)| serde_json::from_str(saved).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_distill_settings(&self, settings: &Settings) -> Result<()> {
+        let ok = |c: char| c.is_ascii_alphanumeric() || "._:/-*".contains(c);
+        if settings.teacher.len() > 80 || !settings.teacher.chars().all(ok) {
+            return Err("the teacher is a model name or pattern, such as qwen3-coder*".into());
+        }
+        if !(1..=3650).contains(&settings.days) {
+            return Err("days is between 1 and 3650".into());
+        }
+        self.add_rule("", "distill", "settings", &serde_json::to_string(settings)?)
+    }
+}
+
+/// What an export with these settings would hold, without writing it.
+pub fn count(store: &Store, settings: &Settings, now: i64) -> Result<Set> {
+    let opt = settings.options(now);
+    if settings.answers {
+        return Ok(examples(store, opt.since)?.1);
+    }
+    let home = crate::stack::home();
+    Ok(steps::examples(
+        &home.join(".claude").join("projects"),
+        &home.join(".pi").join("agent").join("sessions"),
+        &opt,
+    )?
+    .1)
 }
 
 /// One chat example per few exchanges of each paid session since `since`,
