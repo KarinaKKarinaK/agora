@@ -1506,7 +1506,7 @@ function showStack() {
     const all = check(d.all), fixes = check(d.corrections), answers = check(d.answers);
     const send = (count) => {
       result.replaceChildren(el('div', 'text', count ? 'Reading your sessions. Nothing is written.' : 'Saving.'));
-      api('/api/distill', { settings: { days: +days.value, teacher: teacher.value.trim(), all: all.checked, corrections: fixes.checked, answers: answers.checked }, count }).then((r) => {
+      api('/api/distill', { settings: { enabled: on.checked, days: +days.value, teacher: teacher.value.trim(), all: all.checked, corrections: fixes.checked, answers: answers.checked }, count }).then((r) => {
         if (!count) return result.replaceChildren(el('div', 'text', 'Saved. The export uses these from now on:'), command('vespol distill'));
         result.replaceChildren(
           el('div', 'text', `${r.examples} examples from ${r.sessions} sessions, about ${r.chars >= 4e6 ? (r.chars / 4e6).toFixed(1) + 'M' : Math.round(r.chars / 4000) + 'k'} tokens.`),
@@ -1518,6 +1518,15 @@ function showStack() {
     save.type = count.type = 'button';
     save.onclick = () => send(false);
     count.onclick = () => send(true);
+    const on = check(d.enabled), l = s.learning;
+    on.onchange = () => { on.blur(); send(false); setTimeout(() => { stackKey = ''; refresh(); }, 400); };
+    const hours = l.last ? Math.floor((Date.now() - l.last) / 3600000) : 0;
+    out.append(card('Learning', d.enabled ? 'On' : 'Off',
+      field('Collect training examples from my sessions, once a day while the board runs', on),
+      el('div', 'text', d.enabled ? 'On. Nothing leaves this machine, and nothing is trained for you.' : 'Off. Nothing is collected.'),
+      el('div', 'text', l.last ? `The last export holds ${l.examples} examples, from ${hours < 1 ? 'under an hour' : hours + ' h'} ago.` : 'No export yet.'),
+      el('div', 'text', 'The three steps: 1. turn this on. 2. train a student when you choose, with the script next to the export. 3. give the student the first try under Who does what.'),
+      command('sh ~/.vespol/distill/train.sh')));
     out.append(card('What to learn from', 'Export settings',
       el('div', 'text', 'Which of your sessions become training examples for a local model. Training itself stays a script you run.'),
       field('days back', days), teacher,
@@ -1525,6 +1534,17 @@ function showStack() {
       field('Only where the second runner fixed what the first could not', fixes),
       field('Questions and answers only, without the tool calls', answers),
       save, count, result));
+  }
+
+  out.append(el('div', 'group', 'Guard'));
+  {
+    const words = {
+      ask: 'An agent that tries to install, download, hand out a job or start an agent is handed to you, and runs only if you allow it.',
+      refuse: 'An agent that tries to install, download, hand out a job or start an agent is refused.',
+      allow: 'Agents may install, download, hand out jobs and start agents. Your other guards still apply.',
+    };
+    out.append(card('What agents may not decide', s.guard, el('div', 'text', words[s.guard] || ''),
+      el('div', 'text', 'This is changed from your terminal, so an agent cannot loosen it through this page:'), command('vespol guard')));
   }
 
   out.append(el('div', 'group', 'Goes well on top'));
