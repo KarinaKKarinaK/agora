@@ -8,7 +8,7 @@
 
 vespol is one board for every coding agent you run, the guard rails they do not ship with, and a loop that moves work from paid models to local ones as they get better at it. The name comes from the Polish *wespół*: together.
 
-One binary. One SQLite file. No account, no cloud, nothing leaves your machine.
+One binary. One SQLite file. No account, no cloud. Your sessions stay on your machine.
 
 </div>
 
@@ -51,7 +51,7 @@ Most setups pay a frontier model for everything, including the renames and the o
 
 Then `vespol stack` keeps the score: how many checks each runner passed. That number tells you whether the local model earned a bigger share, so you are never guessing.
 
-It is light on purpose. Four dependencies at runtime, a 127.0.0.1-only server, and a page with no build step. It starts nothing you did not ask for.
+It is light on purpose. Six Rust crates, a server that listens on 127.0.0.1 only, and a page with no build step. It starts nothing you did not ask for.
 
 ## Why it works
 
@@ -214,7 +214,9 @@ Your stack
   Past 30 days: pi:ollama/qwen3-coder:30b passed the check on 7 of 11 tries.
 ```
 
-The same view is on the map under **Stack**, where each job has a menu.
+<img src="docs/stack.gif" width="100%" alt="A terminal recording: vespol stack with tools, local models and who does which job, vespol cost with local models marked free, the task list and the choices for each job, and the list of MCP tools.">
+
+The same view is on the map under **Stack**, where each job has a menu. `vespol setup` also lists tools that go well on top, such as OpenRouter, LiteLLM, mlx-lm, Unsloth, promptfoo, Langfuse, ccusage and Open WebUI, with how each meets vespol. Those are links only.
 
 | Job | Who can take it | What it is |
 | --- | --- | --- |
