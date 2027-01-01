@@ -137,6 +137,30 @@ The failing test and its two values come first, picked out of the output of carg
 
 After three failed tries the session may stop, and the failure lands in your inbox. All of this is set per folder, from the command line only. An agent cannot change its own rules.
 
+### What only you decide
+
+Installing a tool, downloading a model, handing out a job and starting an agent on a task are yours to decide. When an agent tries one of them, `vespol guard` says what happens:
+
+| Mode | What happens |
+| --- | --- |
+| `ask` (default) | The call is handed to you in Claude Code, and runs only if you allow it. Other tools cannot ask, so there it is refused. |
+| `refuse` | The call is stopped and the agent is told to ask you. |
+| `allow` | The call runs. Your other guards still apply. |
+
+Tightening the guard is free. Loosening it asks you at a terminal, so an agent cannot widen its own rights. Asking what an install would run is always allowed, because it starts nothing.
+
+This follows the research on guarding agents, applied to one narrow case:
+
+| In vespol | What the paper says |
+| --- | --- |
+| Guards are exact rules, never a model's opinion | AgentSpec writes each rule as a trigger, a check and an enforcement, and reports unsafe runs prevented in over 90% of its code agent cases at a cost of milliseconds. |
+| `ask` hands the call to you | Handing the action to the user is one of AgentSpec's enforcements, next to stopping it. |
+| Loosening needs you, tightening does not | Progent checks every tool call against a policy and lets an agent's rights shrink on their own, while any widening needs explicit approval. |
+| The page can only pick from a fixed list | One of the patterns in "Design Patterns for Securing LLM Agents": the agent or page selects from actions set in advance and cannot write its own. |
+| Message bodies are never instructions | AgentDojo shows that text returned by a tool can take over an agent. |
+
+These are the papers' results, not a test of vespol. The guard matches commands by their text, so it is a speed bump for an agent that went wrong, not a wall against one that means harm.
+
 ## Did delegating pay off
 
 Subagents are easy to start and hard to judge. These three read what your sessions already wrote to disk. No model is asked and nothing is run.
@@ -270,7 +294,7 @@ The same things work from the map, under **Stack**:
 
 - **Search** across tools, models and settings.
 - **This machine:** the chip, cores, memory and free disk, and the largest listed model that runs well here. The rule of thumb is that a model needs about 1.3 times its file size in memory. Under half of your memory it runs well, under three quarters it is tight.
-- **Install a tool or download a model.** The first click shows the exact command, and for a model its size next to your free disk. Then you type the name before it starts. Only the fixed install lines of the eight listed tools and models from Ollama's library can be started this way. The page cannot send a command of its own, and the hook stops an agent from calling these steps.
+- **Install a tool or download a model.** The first click shows the exact command, and for a model its size next to your free disk. Then you type the name before it starts. Only the fixed install lines of the eight listed tools and models from Ollama's library can be started this way. The page cannot send a command of its own, and the guard covers an agent that calls the second step.
 - **Another model:** type any name from Ollama's library and see its size before anything starts.
 - **Who does what:** one menu per job.
 - **Export settings:** how many days back, which teacher, and what to keep. "Save and count examples" reads your sessions and says how many examples you would get, without writing anything. `vespol distill` then uses what you saved.
@@ -310,7 +334,18 @@ What it does with the findings of the studies below:
 - **Whole sessions held out.** Every tenth session goes to `valid.jsonl` whole, so the student is tested on work it has not seen part of.
 - **A teacher without terms.** `--teacher 'qwen3-coder*'` learns from a larger local model instead of a paid one.
 
-vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. One real run, as a check of the data and not of the result: 120 steps of `mlx_lm.lora` on those examples with a 0.6B model took 78 seconds on a laptop, and the loss on held-back sessions fell from 2.32 to 1.41. A model that small, trained that briefly, did not come out usable. Start from a coder model of a few billion parameters and train for longer.
+vespol stops at the files. It writes `train.sh` with the commands for [mlx-lm](https://github.com/ml-explore/mlx-lm) next to the data and does not run it, so nothing is downloaded or trained without you. Nothing is uploaded. The filter for secrets is coarse: read the file first. **On or off.** Learning is off until you turn it on, and nothing is collected while it is off.
+
+| Command | What it does |
+| --- | --- |
+| `vespol distill on` | While the board runs, the export is refreshed once a day. |
+| `vespol distill off` | Stops that. An export you already made stays where it is. |
+| `vespol distill status` | Says which it is, and the three steps: collect, train, give the student the first try. |
+| `vespol distill` | One export now, whether it is on or off. |
+
+The same switch is the first thing under **Learning** on the Stack tab, and `vespol stack` shows it with the size and age of the last export.
+
+One real run, as a check of the data and not of the result: 120 steps of `mlx_lm.lora` on those examples with a 0.6B model took 78 seconds on a laptop, and the loss on held-back sessions fell from 2.32 to 1.41. A model that small, trained that briefly, did not come out usable. Start from a coder model of a few billion parameters and train for longer.
 
 Check the terms of your paid plan before you train on its answers. Anthropic says [its terms do not allow using outputs to train models that compete with its own](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model), and other providers have rules of their own. `--teacher` with a local model avoids the question. A few hundred examples change habits, not skill: the study that got a 32B model to 40% on SWE-bench Verified used 5,016.
 
@@ -579,6 +614,11 @@ Every paper read while building vespol, and what came of it. Titles and authors 
 - Yuanjie Lyu et al. *Student-Centered Distillation Narrows the Agentic Gap Between Small and Large LLMs.* 2025. [arXiv:2509.14257](https://arxiv.org/abs/2509.14257). Behind local first in `vespol try`, and `--corrections`.
 - Minki Kang et al. *Distilling LLM Agent into Small Models with Retrieval and Code Tools.* NeurIPS 2025. [arXiv:2505.17612](https://arxiv.org/abs/2505.17612). Behind exporting what the agent did, not only what it answered.
 - Hamidah Oderinwale. *Agent trajectories as programs: fingerprinting and programming coding-agent behavior.* 2026. [arXiv:2606.16988](https://arxiv.org/abs/2606.16988). Behind rewriting calls into the student's own tools.
+
+- Haoyu Wang et al. *AgentSpec: Customizable Runtime Enforcement for Safe and Reliable LLM Agents.* 2025. [arXiv:2503.18666](https://arxiv.org/abs/2503.18666). Behind guards as exact rules, and `ask` as a way to enforce one.
+- Tianneng Shi et al. *Progent: Securing AI Agents with Privilege Control.* 2025. [arXiv:2504.11703](https://arxiv.org/abs/2504.11703). Behind loosening the guard only with your approval.
+- Luca Beurer-Kellner et al. *Design Patterns for Securing LLM Agents against Prompt Injections.* 2025. [arXiv:2506.08837](https://arxiv.org/abs/2506.08837). Behind a page that can only pick from a fixed list of installs.
+- Edoardo Debenedetti et al. *AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents.* 2024. [arXiv:2406.13352](https://arxiv.org/abs/2406.13352). Behind treating message bodies as text and never as instructions.
 
 **Read, not built on**
 
