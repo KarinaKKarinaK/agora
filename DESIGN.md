@@ -10,9 +10,11 @@ How the vespol page and its pictures are meant to look, so a change keeps to it.
 
 ## Type
 
-- System sans for everything people read. Mono only for commands and code.
-- Sentence case. No uppercase labels, no letter-spaced eyebrows, no numbered steps as decoration.
-- Numbers in pictures use the same sans as headings, in off-white.
+- Big text is Geist, shipped with the page, in its heavy cut and set tight: titles 700 at -0.035em, the name and the welcome heading 800 at -0.045em.
+- Small text that describes or counts (subtitles, times, group names, the legend, message footers) is the system mono at 11px with 0.03em tracking, in lower case.
+- Everything people read at length stays in Geist at normal weight.
+- Sentence case. No uppercase labels and no numbered steps as decoration.
+- The page's policy must allow `font-src 'self'`, or Geist is blocked and the system font shows.
 
 ## Words
 
