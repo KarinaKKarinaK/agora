@@ -152,6 +152,14 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bright); letter-
 .stack label { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink); }
 .stack label input:not([type=checkbox]) { width: 90px; margin-top: 0; }
 .stack article[hidden] { display: none; }
+/* Motion. One curve, short times, only transform and opacity. A press is
+   felt, a tab that opens settles in once, and nothing moves on refresh. */
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+button { transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out); }
+button:active:not(:disabled) { transform: scale(0.97); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.stack.fresh article { animation: rise 220ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .stack .get { margin-right: 6px; }
 .stack .get:disabled { opacity: 0.45; cursor: default; }
 .stack .cmd button, .stack .get { margin-top: 6px; padding: 4px 10px; border-radius: 6px; background: var(--fill2); color: var(--ink); }
@@ -1377,7 +1385,7 @@ function setup(kind, name, more) {
     const typed = el('input');
     typed.placeholder = `Type ${name} to confirm`;
     typed.setAttribute('aria-label', `Type ${name} to confirm`);
-    const go = el('button', 'get', kind === 'model' ? 'Download' : 'Install'), no = el('button', 'get', 'Cancel');
+    const go = el('button', 'get', kind === 'model' ? 'Download model' : 'Install ' + name), no = el('button', 'get', 'Cancel');
     go.type = no.type = 'button';
     go.disabled = true;
     typed.oninput = () => { go.disabled = typed.value.trim() !== name; };
@@ -1396,7 +1404,7 @@ function showStack() {
   const box = $('messages');
   if (!stack) { stackKey = ''; box.replaceChildren(el('div', 'empty', 'Looking at what runs on this machine.')); return; }
   const key = JSON.stringify(stack);
-  const shown = box.firstChild && box.firstChild.className === 'stack';
+  const shown = box.firstChild && box.firstChild.classList.contains('stack');
   if (key === stackKey && shown) return;
   // Do not redraw under someone who is typing or confirming.
   const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement);
@@ -1453,7 +1461,7 @@ function showStack() {
   const fitWord = { good: 'Runs well here', tight: 'Tight on memory', big: 'Too big for this memory', 'no room': 'Not enough disk' };
   for (const f of s.suggested.filter((f) => !f.here)) {
     const more = el('div');
-    const get = el('button', 'get', 'Download');
+    const get = el('button', 'get', 'Download model');
     get.type = 'button';
     get.disabled = f.fit === 'no room';
     get.onclick = () => setup('model', f.name, more);
@@ -1464,7 +1472,7 @@ function showStack() {
     const more = el('div'), name = el('input');
     name.placeholder = 'Such as qwen3:4b';
     name.setAttribute('aria-label', 'A model name from the Ollama library');
-    const get = el('button', 'get', 'Look it up');
+    const get = el('button', 'get', 'Check its size');
     get.type = 'button';
     get.onclick = () => name.value.trim() && setup('model', name.value.trim(), more);
     more.append(name, get);
@@ -1481,7 +1489,7 @@ function showStack() {
     const parts = [el('div', 'text', t.what), link];
     if (!t.installed && t.install) {
       const more = el('div');
-      const get = el('button', 'get', 'Install');
+      const get = el('button', 'get', 'Install ' + t.name);
       get.type = 'button';
       get.onclick = () => setup('tool', t.name, more);
       more.append(get);
@@ -1514,7 +1522,7 @@ function showStack() {
           el('div', 'text', 'Saved. Write the files from your terminal:'), command('vespol distill'));
       }, (e) => result.replaceChildren(el('div', 'text', e.message)));
     };
-    const save = el('button', 'get', 'Save'), count = el('button', 'get', 'Save and count examples');
+    const save = el('button', 'get', 'Save settings'), count = el('button', 'get', 'Save and count examples');
     save.type = count.type = 'button';
     save.onclick = () => send(false);
     count.onclick = () => send(true);
@@ -1560,6 +1568,11 @@ function showStack() {
   out.append(el('div', 'group', `What agents can do through MCP (${s.mcp.length})`));
   for (const [name, what] of s.mcp) out.append(card(name, '', el('div', 'text', what.split('. ')[0].replace(/\.$/, '') + '.')));
   out.append(el('div', 'note', 'Try one yourself: vespol tools'));
+  // The cards settle in when the tab opens, not each time the data changes.
+  if (!shown) {
+    out.classList.add('fresh');
+    [...out.querySelectorAll('article')].slice(0, 8).forEach((a, i) => a.style.setProperty('--i', i));
+  }
   box.replaceChildren(out);
 }
 
