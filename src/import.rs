@@ -201,7 +201,8 @@ fn count_usage(store: &Store, r: &Value) -> Result<()> {
         n("cache_read_input_tokens"),
         n("output_tokens"),
         ts,
-    )
+    )?;
+    store.add_cache_write(id, &author, n("cache_creation_input_tokens"))
 }
 
 /// Keep what a record says the session did, beyond its words: a subagent

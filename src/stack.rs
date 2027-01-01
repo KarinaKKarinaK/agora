@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS helped (
   message INTEGER PRIMARY KEY,
   asks INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cache_writes (
+  source TEXT PRIMARY KEY,
+  author TEXT NOT NULL,
+  tokens INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cache_writes_author ON cache_writes(author);
 CREATE TABLE IF NOT EXISTS answers (
   key TEXT PRIMARY KEY,
   body TEXT NOT NULL,
@@ -1024,6 +1030,42 @@ impl Store {
     }
 }
 
+/// The words of a task title that can tell one task from another.
+fn words(text: &str) -> std::collections::HashSet<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 2)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// A runner's chance on a new task, from how it did on past ones. Each past
+/// try counts by how much its title shares with the new one, so a runner
+/// that fails migrations and passes typo fixes is judged on the right kind.
+/// Its overall rate is the starting point, worth one try. None under five
+/// tries. Kept simple: shared words, not meaning. Embeddings if this proves
+/// too coarse.
+pub fn likely(title: &str, past: &[(String, bool)]) -> Option<f64> {
+    if past.len() < 5 {
+        return None;
+    }
+    let mine = words(title);
+    let overall = past.iter().filter(|(_, passed)| *passed).count() as f64 / past.len() as f64;
+    let (mut passed, mut all) = (overall, 1.0);
+    for (theirs, ok) in past {
+        let theirs = words(theirs);
+        let both = mine.intersection(&theirs).count() as f64;
+        let either = mine.union(&theirs).count() as f64;
+        // A task that shares nothing still says a little about the runner.
+        let weight = 0.1 + if either > 0.0 { both / either } else { 0.0 };
+        passed += weight * f64::from(u8::from(*ok));
+        all += weight;
+    }
+    Some(passed / all)
+}
+
+/// Below this chance a first try is skipped.
+pub const SKIP_UNDER: f64 = 0.2;
+
 /// What one agent's tokens come to.
 #[derive(Debug, Serialize)]
 pub struct Cost {
@@ -1035,8 +1077,25 @@ pub struct Cost {
     pub fresh: i64,
     pub cached: i64,
     pub written: i64,
+    /// The part of `fresh` that was written to the prompt cache. Providers
+    /// that charge for it charge more than for plain input.
+    pub cache_written: i64,
     /// None when no price is known for its model.
     pub dollars: Option<f64>,
+    /// What the input side came to, and the cache writes within it.
+    pub input_dollars: Option<f64>,
+    pub write_dollars: Option<f64>,
+}
+
+/// What a token written to the cache costs, as a multiple of plain input.
+/// Kept simple: Anthropic's five-minute cache is 1.25, its one-hour cache
+/// is 2, and the sessions do not say which was used. Others charge no extra.
+fn write_price(provider: &str) -> f64 {
+    if provider.eq_ignore_ascii_case("anthropic") {
+        1.25
+    } else {
+        1.0
+    }
 }
 
 /// How the cheap-first tries went, for one runner.
@@ -1136,8 +1195,15 @@ pub fn offload(store: &Store, job: &str, text: &str) -> Result<String> {
     // answered from the board. Kept simple: an exact match only.
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (&model, &prompt).hash(&mut hasher);
-    let key = format!("{:016x}:{}", hasher.finish(), prompt.len());
+    // Spacing, the case of the job and a full stop at its end do not make
+    // it a new job. Anything else does: a near match could hand back the
+    // answer to a different question, and nobody would see it.
+    let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let asked = plain(job).to_lowercase();
+    let asked = asked.trim_end_matches(['.', ':', '!']);
+    let material = plain(text);
+    (&model, asked, &material).hash(&mut hasher);
+    let key = format!("{:016x}:{}", hasher.finish(), asked.len() + material.len());
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
@@ -1305,17 +1371,32 @@ impl Store {
                 Some((_, name)) => self.rate_for(name)?.or(fallback),
                 None => fallback,
             };
+            let cache_written: i64 = self.conn.query_row(
+                "SELECT COALESCE(SUM(tokens), 0) FROM cache_writes WHERE author = ?1",
+                [&u.author],
+                |r| r.get(0),
+            )?;
+            let cache_written = cache_written.min(u.fresh);
+            let extra = model
+                .as_ref()
+                .map_or(1.0, |(provider, _)| write_price(provider));
+            let writes = rate.map(|r| cache_written as f64 * r[0] * extra / 1e6);
+            let input = rate.map(|r| {
+                ((u.fresh - cache_written) as f64 * r[0] + u.cached as f64 * r[1]) / 1e6
+                    + cache_written as f64 * r[0] * extra / 1e6
+            });
             costs.push(Cost {
                 label: self.label(&u.author),
                 model: model.map(|(_, name)| name),
                 local,
-                dollars: rate.map(|r| {
-                    (u.fresh as f64 * r[0] + u.cached as f64 * r[1] + u.written as f64 * r[2]) / 1e6
-                }),
+                dollars: rate.and_then(|r| Some(input? + u.written as f64 * r[2] / 1e6)),
+                input_dollars: input,
+                write_dollars: writes,
                 author: u.author,
                 fresh: u.fresh,
                 cached: u.cached,
                 written: u.written,
+                cache_written,
             });
         }
         Ok(costs)
@@ -1365,18 +1446,32 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Whether this runner's record says a first try is wasted time: of its
-    /// last ten tries, at least five are on record and under one in five
-    /// passed. Returns what it passed and out of how many.
-    pub fn rarely_passes(&self, runner: &str) -> Result<Option<(i64, i64)>> {
-        let (passed, all): (i64, i64) = self.conn.query_row(
-            "SELECT COALESCE(SUM(name = 'pass'), 0), COUNT(*) FROM
-               (SELECT name FROM events WHERE kind = 'try' AND author = ?1
-                ORDER BY ts DESC LIMIT 10)",
-            [runner],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        Ok((all >= 5 && passed * 5 < all).then_some((passed, all)))
+    /// How likely this runner is to pass a task with this title, from its
+    /// last fifty tries, and how many those were. None under five tries.
+    pub fn chance(&self, runner: &str, title: &str) -> Result<Option<(f64, usize)>> {
+        let past: Vec<(String, bool)> = self
+            .conn
+            .prepare(
+                "SELECT COALESCE(t.title, ''), e.name = 'pass' FROM events e
+                 LEFT JOIN tasks t ON e.session = 'task-' || t.id
+                 WHERE e.kind = 'try' AND e.author = ?1 ORDER BY e.ts DESC LIMIT 50",
+            )?
+            .query_map([runner], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(likely(title, &past).map(|p| (p, past.len())))
+    }
+
+    /// Tokens a reply wrote to the prompt cache. They are part of what it
+    /// read for the first time, and are kept apart because they cost more.
+    pub fn add_cache_write(&self, source: &str, author: &str, tokens: i64) -> Result<()> {
+        if tokens > 0 {
+            self.conn.execute(
+                "INSERT INTO cache_writes (source, author, tokens) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (source) DO UPDATE SET tokens = MAX(tokens, excluded.tokens)",
+                params![source, author, tokens],
+            )?;
+        }
+        Ok(())
     }
 
     fn answer(&self, key: &str, since: i64) -> Result<Option<String>> {
@@ -1553,21 +1648,28 @@ mod tests {
     }
 
     #[test]
-    fn a_runner_that_rarely_passes_is_known_by_its_record_with_its_time() {
+    fn a_runner_is_judged_by_its_record_on_tasks_of_the_same_kind() {
         let s = Store::in_memory().unwrap();
         for n in 0..4 {
             s.add_try(1, "small", false, 60_000, 100 + n).unwrap();
         }
-        // Four tries are too few to judge by.
-        assert_eq!(s.rarely_passes("small").unwrap(), None);
         s.add_try(1, "small", false, 60_000, 200).unwrap();
-        assert_eq!(s.rarely_passes("small").unwrap(), Some((0, 5)));
         s.add_try(1, "big", true, 30_000, 300).unwrap();
-        assert_eq!(s.rarely_passes("big").unwrap(), None);
-        // One pass in five is not "rarely".
-        s.add_try(2, "small", true, 60_000, 400).unwrap();
-        s.add_try(2, "small", true, 60_000, 500).unwrap();
-        assert_eq!(s.rarely_passes("small").unwrap(), None);
+        // No task with that number, so the titles are empty: the overall rate decides.
+        assert!(s.chance("small", "anything").unwrap().unwrap().0 < SKIP_UNDER);
+        assert_eq!(s.chance("big", "anything").unwrap(), None);
+
+        // Judged by tasks of the same kind, not by the average.
+        let mut past: Vec<(String, bool)> = Vec::new();
+        for n in 0..5 {
+            past.push((format!("Migrate database schema {n}"), false));
+        }
+        for _ in 0..3 {
+            past.push(("Fix typo in readme docs".into(), true));
+        }
+        assert!(likely("Migrate the database schema again", &past).unwrap() < SKIP_UNDER);
+        assert!(likely("Fix a typo in the readme", &past).unwrap() > 0.5);
+        assert_eq!(likely("Fix a typo", &past[..4]), None);
         let tries = s.tries(0).unwrap();
         assert_eq!((tries[0].runner.as_str(), tries[0].seconds), ("small", 60));
         assert_eq!(tries[1].seconds, 30);

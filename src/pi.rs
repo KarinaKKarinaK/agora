@@ -110,6 +110,7 @@ fn session(store: &Store, file: &Path, done: &mut Imported) -> Result<()> {
                     n("output"),
                     ts.unwrap_or(0),
                 )?;
+                store.add_cache_write(&format!("pi:{id}:{record_id}"), &me, n("cacheWrite"))?;
             }
             if let (Some(provider), Some(name)) =
                 (message["provider"].as_str(), message["model"].as_str())

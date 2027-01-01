@@ -774,6 +774,31 @@ pub fn cost(store: &Store, board: Option<&str>, limit: usize, rates: Option<&str
                 )
             )
         );
+        // Writes to the cache are a small share of tokens and can be a large
+        // share of the bill, so they are shown apart.
+        let wrote: i64 = paid().map(|c| c.cache_written).sum();
+        if wrote > 0 {
+            let spend: f64 = paid().filter_map(|c| c.input_dollars).sum();
+            let writes: f64 = paid().filter_map(|c| c.write_dollars).sum();
+            let of_spend = if spend > 0.0 {
+                format!(
+                    " and about {:.0}% of what input cost",
+                    writes * 100.0 / spend
+                )
+            } else {
+                String::new()
+            };
+            println!(
+                "{}",
+                paint(
+                    DIM,
+                    &format!(
+                        "Writes to the cache were {}% of paid input tokens{of_spend}.",
+                        wrote * 100 / (read + cached)
+                    )
+                )
+            );
+        }
         // A long session that reuses little pays full price again and again.
         let cold = paid()
             .filter(|c| c.fresh + c.cached > 200_000 && c.cached * 2 < c.fresh + c.cached)
@@ -1198,20 +1223,22 @@ pub fn try_task(store: &Store, id: i64, tries: u32, every: bool) -> Result<()> {
         // so the task goes straight to the next one. Its record decides.
         if !every
             && step + 1 < plan.len()
-            && let Some((passed, all)) = store.rarely_passes(&role.runner)?
+            && let Some((chance, all)) = store.chance(&role.runner, &task.title)?
+            && chance < stack::SKIP_UNDER
         {
+            let chance = (chance * 100.0).round();
             println!(
                 "{}",
                 paint(
                     DIM,
                     &format!(
-                        "Skipping {}: it passed {passed} of its last {all} checks. Give it a try anyway: --all",
+                        "Skipping {}: about {chance}% likely to pass, going by its last {all} tries on tasks like this. Give it a try anyway: --all",
                         role.runner
                     )
                 )
             );
             story.push(format!(
-                "{} was skipped, having passed {passed} of its last {all} checks",
+                "{} was skipped, at about {chance}% likely to pass by its record on tasks like this",
                 role.runner
             ));
             continue;

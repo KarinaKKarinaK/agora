@@ -77,6 +77,11 @@ pub fn sync(store: &Store, db: &Path, since: &mut i64) -> Result<Imported> {
                                 n(&tokens["output"]),
                                 ts,
                             )?;
+                            store.add_cache_write(
+                                &format!("opencode:{message}"),
+                                &me,
+                                n(&tokens["cache"]["write"]),
+                            )?;
                         }
                         if let (Some(provider), Some(model)) = (
                             data["model"]["providerID"].as_str(),
