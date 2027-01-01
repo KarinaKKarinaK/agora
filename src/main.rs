@@ -11,6 +11,7 @@ use vespol::store::{Message, NewMessage, Query, Store};
 mod commands;
 mod github;
 mod hooks;
+mod local;
 mod top;
 
 #[derive(Parser)]
@@ -145,15 +146,82 @@ enum Cmd {
     },
     /// One line on who is waiting, for a status bar or a shell prompt
     Status,
+    /// What runs on this machine: coding tools, local models, and who does which job
+    Stack {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the coding tools and model runners vespol knows, or install one. Shows the command and asks twice
+    Setup { name: Option<String> },
+    /// Download a local model through Ollama. Tells you the size and asks twice
+    Pull { model: Option<String> },
+    /// Say who does which job: tasks, escalate, helper, offload. Alone, it lists the choices
+    Use {
+        role: Option<String>,
+        /// Such as pi:ollama/qwen3:8b, claude, codex or ollama:llama3.2:3b
+        runner: Option<String>,
+        /// Your own agent: a command that reads the task from $VESPOL_PROMPT
+        #[arg(long)]
+        command: Option<String>,
+        /// Take the job away from whoever has it
+        #[arg(long)]
+        off: bool,
+    },
+    /// Set a rough price for a model: vespol rate 'claude-opus*' 15,1.5,75
+    Rate {
+        /// A model name, with * for any run of characters
+        pattern: Option<String>,
+        /// Dollars per million tokens read, cached and written
+        rates: Option<String>,
+        #[arg(long)]
+        off: bool,
+    },
+    /// Cheap first, paid on failure: the `tasks` runner tries a task, the folder's check decides, then `escalate` gets it
+    Try {
+        /// The task id
+        id: i64,
+        /// How often the first runner may try before the task moves on
+        #[arg(long, default_value_t = 2)]
+        tries: u32,
+    },
+    /// Write a training set from your paid sessions, to fine-tune a local model on. Stays on this machine
+    Distill {
+        /// How far back to go
+        #[arg(long, default_value_t = 90)]
+        days: i64,
+        /// The folder for train.jsonl and valid.jsonl [default: ~/.vespol/distill]
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Learn from sessions on this model instead of Claude Code, such as 'qwen3-coder*'
+        #[arg(long, value_name = "MODEL")]
+        teacher: Option<String>,
+        /// Keep examples that ended on a failed command too
+        #[arg(long)]
+        all: bool,
+        /// Only examples where the second runner of `vespol try` fixed what the first could not
+        #[arg(long)]
+        corrections: bool,
+        /// Questions and answers only, without the tool calls
+        #[arg(long)]
+        answers: bool,
+    },
+    /// Have the local helper model title sessions, sum up where they stopped and sort your inbox, now
+    Tidy,
+    /// What agents can do through MCP. With a name, call that tool yourself: vespol tools cost
+    Tools {
+        name: Option<String>,
+        /// The tool's arguments as JSON, such as '{"days": 2}'
+        args: Option<String>,
+    },
     /// Files that more than one agent changed in the past day
     Files,
-    /// Tokens each agent used, the biggest first
+    /// Tokens each agent used, with its model. Local models are free
     Cost {
         #[arg(long)]
         board: Option<String>,
         #[arg(long, default_value_t = 20)]
         limit: usize,
-        /// Add a rough price: dollars per million tokens read, cached and written, such as 3,0.3,15
+        /// A rough price for models that have none set with `vespol rate`: dollars per million tokens read, cached and written, such as 3,0.3,15
         #[arg(long, env = "VESPOL_RATES", value_name = "READ,CACHED,WRITTEN")]
         rates: Option<String>,
     },
@@ -320,6 +388,29 @@ enum Cmd {
     },
     /// Hold a session that passes this many tokens, such as 5M. `off` removes it
     Budget { limit: Option<String> },
+    /// Did delegating pay off? What each session's subagents cost, and where they overlapped
+    Spawns {
+        /// Sessions that started a subagent in this many days
+        #[arg(long, default_value_t = 7)]
+        days: i64,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Refuse a session's subagents past this many, such as 3. `off` removes it
+    SpawnLimit { limit: Option<String> },
+    /// What is set up and did nothing lately: skills, guard rails and notes
+    Unused {
+        #[arg(long, default_value_t = 30)]
+        days: i64,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// How long a claim holds while its owner does nothing, such as 2h, and the live claims
+    Claims { life: Option<String> },
     /// The past day as text to paste into a chat
     Standup {
         #[arg(long, default_value_t = 1)]
@@ -392,6 +483,7 @@ fn run() -> Result<()> {
         Some(Cmd::Serve { port, no_watch }) => serve(&db, port, false, !no_watch)?,
         Some(Cmd::Import { path }) => {
             let codex = home().join(".codex").join("sessions");
+            let pi = home().join(".pi").join("agent").join("sessions");
             let mut done = match &path {
                 // A Codex session file has "rollout" in its name.
                 Some(path)
@@ -399,13 +491,23 @@ fn run() -> Result<()> {
                 {
                     vespol::codex::sync(&store, path, &mut HashMap::new())?
                 }
+                Some(path) if path.starts_with(&pi) => {
+                    vespol::pi::sync(&store, path, &mut HashMap::new())?
+                }
                 Some(path) => vespol::import::claude_code(&store, path)?,
                 None => {
                     vespol::import::claude_code(&store, &home().join(".claude").join("projects"))?
                 }
             };
-            if path.is_none() && codex.exists() {
-                let more = vespol::codex::sync(&store, &codex, &mut HashMap::new())?;
+            for (folder, codex) in [(&codex, true), (&pi, false)] {
+                if path.is_some() || !folder.exists() {
+                    continue;
+                }
+                let more = if codex {
+                    vespol::codex::sync(&store, folder, &mut HashMap::new())?
+                } else {
+                    vespol::pi::sync(&store, folder, &mut HashMap::new())?
+                };
                 done.messages += more.messages;
                 done.files += more.files;
                 done.already += more.already;
@@ -586,68 +688,7 @@ fn run() -> Result<()> {
             limit,
             rates,
         }) => {
-            let rates: Option<Vec<f64>> = match rates {
-                Some(text) => {
-                    let parsed: Vec<f64> = text
-                        .split(',')
-                        .filter_map(|n| n.trim().parse().ok())
-                        .collect();
-                    if parsed.len() != 3 {
-                        return Err("--rates takes three numbers, such as 3,0.3,15".into());
-                    }
-                    Some(parsed)
-                }
-                None => None,
-            };
-            let price = |fresh: i64, cached: i64, written: i64| match &rates {
-                Some(r) => format!(
-                    " {:>9}",
-                    format!(
-                        "${:.2}",
-                        (fresh as f64 * r[0] + cached as f64 * r[1] + written as f64 * r[2]) / 1e6
-                    )
-                ),
-                None => String::new(),
-            };
-            let used = store.usage(board.as_deref())?;
-            if used.is_empty() {
-                println!("No token counts yet. They come from Claude Code sessions: vespol import");
-            } else {
-                let about = if rates.is_some() { "     about" } else { "" };
-                println!(
-                    "{}",
-                    paint(
-                        DIM,
-                        &format!(
-                            "{:>10} {:>10} {:>10}{about}  agent",
-                            "read", "cached", "written"
-                        )
-                    )
-                );
-            }
-            for u in used.iter().take(limit) {
-                println!(
-                    "{:>10} {:>10} {:>10}{}  {}",
-                    count(u.fresh),
-                    count(u.cached),
-                    count(u.written),
-                    price(u.fresh, u.cached, u.written),
-                    store.label(&u.author)
-                );
-            }
-            if used.len() > 1 {
-                let sum = |f: fn(&vespol::store::Usage) -> i64| used.iter().map(f).sum::<i64>();
-                let (fresh, cached, written) =
-                    (sum(|u| u.fresh), sum(|u| u.cached), sum(|u| u.written));
-                println!(
-                    "{:>10} {:>10} {:>10}{}  {}",
-                    count(fresh),
-                    count(cached),
-                    count(written),
-                    price(fresh, cached, written),
-                    paint(BOLD, &format!("all {} agents", used.len()))
-                );
-            }
+            local::cost(&store, board.as_deref(), limit, rates.as_deref())?;
         }
         Some(Cmd::Touch { file, author }) => {
             let file = std::path::absolute(&file)?;
@@ -782,6 +823,51 @@ fn run() -> Result<()> {
             commands::approve(&store, Some(id), "deny", reason.as_deref())?
         }
         Some(Cmd::Budget { limit }) => commands::budget(&store, limit.as_deref())?,
+        Some(Cmd::Stack { json }) => local::show(&store, json)?,
+        Some(Cmd::Setup { name }) => local::setup(name.as_deref())?,
+        Some(Cmd::Pull { model }) => local::pull(model.as_deref())?,
+        Some(Cmd::Use {
+            role,
+            runner,
+            command,
+            off,
+        }) => local::use_role(
+            &store,
+            role.as_deref(),
+            runner.as_deref(),
+            command.as_deref(),
+            off,
+        )?,
+        Some(Cmd::Rate {
+            pattern,
+            rates,
+            off,
+        }) => local::rate(&store, pattern.as_deref(), rates.as_deref(), off)?,
+        Some(Cmd::Try { id, tries }) => local::try_task(&store, id, tries)?,
+        Some(Cmd::Tidy) => local::tidy(&store)?,
+        Some(Cmd::Distill {
+            days,
+            out,
+            teacher,
+            all,
+            corrections,
+            answers,
+        }) => local::distill(
+            &store,
+            &out.unwrap_or_else(|| home().join(".vespol").join("distill")),
+            answers,
+            vespol::distill::steps::Options {
+                since: now_ms() - days.clamp(1, 3650) * 86_400_000,
+                teacher,
+                all,
+                corrections,
+            },
+        )?,
+        Some(Cmd::Tools { name, args }) => local::tools(&store, name.as_deref(), args.as_deref())?,
+        Some(Cmd::Spawns { days, limit, json }) => commands::spawns(&store, days, limit, json)?,
+        Some(Cmd::SpawnLimit { limit }) => commands::spawn_limit(&store, limit.as_deref())?,
+        Some(Cmd::Unused { days, json }) => commands::unused(&store, days, json)?,
+        Some(Cmd::Claims { life }) => commands::claims(&store, life.as_deref())?,
         Some(Cmd::Top { once }) => top::run(&store, once)?,
         Some(Cmd::Standup { days }) => commands::standup(&store, days)?,
         Some(Cmd::Done { id }) => {
@@ -1699,6 +1785,14 @@ fn brief(store: &Store) -> Result<()> {
         if let Some(m) = answer {
             println!("- It last said: {}", one_line(&m.body, 400));
         }
+        if let Some((_, summary)) = store.handoff(&last.id)?
+            && !summary.is_empty()
+        {
+            println!(
+                "- Your local model summed it up, so check it against the above: {}",
+                one_line(&summary, 500)
+            );
+        }
         if !page.files.is_empty() {
             let names: Vec<&str> = page
                 .files
@@ -1735,6 +1829,13 @@ fn brief(store: &Store) -> Result<()> {
                 _ => String::new(),
             };
             println!("- #{} {}{who}", t.id, t.title);
+        }
+        if open.iter().all(|t| t.state == "doing") {
+            println!(
+                "Every one of them is taken. If none is yours and you were started to work \
+                 through this board, stand by: say that you are free and stop. Do not redo work \
+                 someone else holds."
+            );
         }
         println!();
     }
@@ -1785,10 +1886,17 @@ fn serve(db: &Path, port: u16, open: bool, watch: bool) -> Result<()> {
             let mut seen = HashMap::new();
             let codex = home().join(".codex").join("sessions");
             let mut seen_codex = HashMap::new();
+            let pi = home().join(".pi").join("agent").join("sessions");
+            let mut seen_pi = HashMap::new();
             loop {
                 if codex.exists() {
                     let _ = vespol::codex::sync(&store, &codex, &mut seen_codex);
                 }
+                if pi.exists() {
+                    let _ = vespol::pi::sync(&store, &pi, &mut seen_pi);
+                }
+                // A few small jobs for the local helper, if the person set one.
+                let _ = vespol::stack::help(&store, now_ms(), 3);
                 let _ = vespol::import::sync(&store, &sessions, &mut seen);
                 std::thread::sleep(Duration::from_secs(10));
             }

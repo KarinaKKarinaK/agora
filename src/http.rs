@@ -108,9 +108,27 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
             })
             .and_then(|()| json(serde_json::json!({ "ok": true }))),
         (Method::Get, "/api/agent") => match param(query, "id") {
-            Some(id) => store.profile(&id).and_then(json),
+            Some(id) => about(store, &id).and_then(json),
             None => Err("id is required".into()),
         },
+        (Method::Get, "/api/stack") => stack(store).and_then(json),
+        // The page may hand a job to something that is already on this
+        // machine, by name. It cannot write a command, install or download.
+        (Method::Post, "/api/stack") => json_body::<serde_json::Value>(req)
+            .and_then(|v| {
+                store.pick_role(
+                    v["role"].as_str().unwrap_or(""),
+                    v["runner"].as_str().unwrap_or(""),
+                )
+            })
+            .and_then(|()| json(serde_json::json!({ "ok": true }))),
+        (Method::Get, "/api/size") => match param(query, "model") {
+            Some(model) => crate::stack::download_size(&model).and_then(|bytes| {
+                json(serde_json::json!({ "bytes": bytes, "free": crate::stack::disk_free() }))
+            }),
+            None => Err("model is required".into()),
+        },
+        (Method::Get, "/api/sorted") => store.sorted().and_then(json),
         (Method::Get, "/api/search") => store
             .search(
                 &param(query, "q").unwrap_or_default(),
@@ -131,6 +149,12 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
         }
         (Method::Post, "/mcp") => {
             return match json_body::<serde_json::Value>(req) {
+                // A small job can run for minutes, and this server has four
+                // workers. It is for clients that run `vespol mcp` themselves.
+                Ok(request) if request["params"]["name"] == "offload" => error(
+                    400,
+                    "offload is not served over HTTP. Use it through `vespol mcp`",
+                ),
                 Ok(request) => match crate::mcp::handle(store, None, &request) {
                     Some(reply) => (200, JSON, reply.to_string()),
                     // A notification: accepted, nothing to say back.
@@ -148,6 +172,38 @@ fn route(store: &Store, req: &mut Request, port: u16) -> Reply {
     }
 }
 
+/// An agent's page, with the model it runs on and where it stopped.
+fn about(store: &Store, id: &str) -> Result<serde_json::Value> {
+    let mut page = serde_json::to_value(store.profile(id)?)?;
+    if let Some((provider, model)) = store.model_of(id)? {
+        page["local"] = crate::stack::is_local(&provider).into();
+        page["model"] = model.into();
+    }
+    if let Some((_, summary)) = store.handoff(id)?
+        && !summary.is_empty()
+    {
+        page["handoff"] = summary.into();
+    }
+    Ok(page)
+}
+
+/// The stack, with how the cheap-first tries went and what agents can call.
+fn stack(store: &Store) -> Result<serde_json::Value> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let mut stack = serde_json::to_value(store.stack()?)?;
+    stack["tries"] = serde_json::to_value(store.tries(now - 30 * 86_400_000)?)?;
+    stack["costs"] = serde_json::to_value(store.costs(None, None)?)?;
+    stack["mcp"] = crate::mcp::tools()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| serde_json::json!([t["name"], t["description"]]))
+        .collect();
+    Ok(stack)
+}
+
 /// The board trusts whoever can reach it, and agents act on what they read
 /// there. So a web page open in the user's browser must not be able to post.
 /// Checking Host stops DNS rebinding; checking Origin stops cross-site
@@ -158,7 +214,13 @@ fn is_local(req: &Request, port: u16) -> bool {
     let host_ok = header(req, "Host").is_some_and(|h| hosts.iter().any(|ok| ok == h));
     let origin_ok = header(req, "Origin")
         .is_none_or(|o| hosts.iter().any(|ok| o.strip_prefix("http://") == Some(ok)));
-    host_ok && origin_ok
+    // A page on another site can still make the browser send a plain GET.
+    // Browsers say where a request came from. Only the page itself may
+    // call the API.
+    let api = req.url().starts_with("/api") || req.url().starts_with("/mcp");
+    let site_ok =
+        !api || header(req, "Sec-Fetch-Site").is_none_or(|s| s == "same-origin" || s == "none");
+    host_ok && origin_ok && site_ok
 }
 
 fn header<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {

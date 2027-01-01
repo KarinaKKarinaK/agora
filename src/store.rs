@@ -205,6 +205,8 @@ impl Store {
         conn.busy_timeout(Duration::from_secs(30))?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(crate::work::SCHEMA)?;
+        conn.execute_batch(crate::trace::SCHEMA)?;
+        conn.execute_batch(crate::stack::SCHEMA)?;
         let store = Self { conn };
         store.migrate()?;
         Ok(store)

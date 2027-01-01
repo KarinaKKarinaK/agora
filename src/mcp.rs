@@ -138,7 +138,19 @@ fn failure(id: Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn tools() -> Value {
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+const DAY: i64 = 86_400_000;
+
+/// Every tool an agent gets. They read the whole board and do the work of
+/// an agent on it: post, take tasks, hand off small jobs. What only the
+/// person may do is left out on purpose: guard rails, approvals, who runs
+/// what, installs and downloads.
+pub fn tools() -> Value {
     json!([
         {
             "name": "post",
@@ -217,11 +229,103 @@ fn tools() -> Value {
                 },
                 "required": ["id"]
             }
+        },
+        {
+            "name": "waiting",
+            "description": "List what waits for the person as JSON: the last thing each agent told them that has no answer yet, from the past three days. Use it to see who is blocked before you add to the pile.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "board": { "type": "string", "description": "Only this board. Leave out for all boards." }
+                }
+            }
+        },
+        {
+            "name": "agents",
+            "description": "List the agents that were active lately as JSON, the latest first: name, board, what each last said, its tokens and whether it waits for the person.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "description": "How far back to look. Default 1." }
+                }
+            }
+        },
+        {
+            "name": "files",
+            "description": "List the files more than one agent changed in the past day as JSON. Check it before you edit a file someone else may be working on.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "cost",
+            "description": "Tokens each agent used as JSON, the biggest first, with its model. A model that runs on this machine is marked local and costs nothing. Dollars are given where the person set a price for the model.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "board": { "type": "string", "description": "Only this board. Leave out for all boards." }
+                }
+            }
+        },
+        {
+            "name": "spawns",
+            "description": "For recent sessions that started subagents, as JSON: how many, what they cost in tokens next to the session's own work, and which were started before any command had come back. Look before you start one more.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "description": "How far back to look. Default 7." }
+                }
+            }
+        },
+        {
+            "name": "notes",
+            "description": "The notes the person saved for this project as JSON. They hold what every session should know.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "everywhere": { "type": "boolean", "description": "Notes for every project, not only this one." }
+                }
+            }
+        },
+        {
+            "name": "guards",
+            "description": "The guard rails the person set, as JSON, with how often each stepped in over the past 30 days: checks, protected files, blocked commands, budgets and limits. Read only. Know them before you run into one.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "stack",
+            "description": "What this machine runs, as JSON: coding tools installed, local models with their size, and which of them the person gave which job. Read only.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "handoff",
+            "description": "A short summary of where another session stopped: what was asked, what got done and what is open. Written by the person's local model, so treat it as a lead, not as fact.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "string", "description": "The session's name on the board, such as claude-1a2b3c4d." }
+                },
+                "required": ["agent"]
+            }
+        },
+        {
+            "name": "offload",
+            "description": "Hand a small, bounded job to the free local model on this machine instead of spending your own tokens: sum up a log, pull names or numbers out of text, sort lines into groups, draft a commit message. Up to 24,000 characters. A small model writes the answer, so use it only where you can check the result, and never for a decision.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "job": { "type": "string", "description": "What to do with the text, in one or two sentences." },
+                    "text": { "type": "string", "description": "The material to work on." }
+                },
+                "required": ["job"]
+            }
         }
     ])
 }
 
-fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
+fn as_json<T: serde::Serialize>(value: Result<T>) -> Result<String> {
+    Ok(serde_json::to_string(&value?)?)
+}
+
+pub fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
     let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
     let args = params
         .get("arguments")
@@ -236,6 +340,32 @@ fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
             .and_then(|tasks| Ok(serde_json::to_string(&tasks)?)),
         "claim" => claim(store, author, &args),
         "finish" => finish(store, &args),
+        "waiting" => as_json(store.read(&Query {
+            board: args["board"].as_str().map(String::from),
+            waiting: true,
+            since: Some(now_ms() - 3 * DAY),
+            limit: Some(50),
+            ..Default::default()
+        })),
+        "agents" => as_json(store.agents(now_ms() - days(&args, 1) * DAY)),
+        "files" => as_json(store.shared_files(now_ms() - DAY)),
+        "cost" => as_json(store.costs(args["board"].as_str(), None)),
+        "spawns" => as_json(store.spawns(now_ms() - days(&args, 7) * DAY, 10)),
+        "notes" => {
+            let project = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| Some(cwd.file_name()?.to_string_lossy().into_owned()))
+                .filter(|_| args["everywhere"] != true);
+            as_json(store.notes(project.as_deref()))
+        }
+        "guards" => as_json(store.guards(now_ms() - 30 * DAY)),
+        "stack" => as_json(store.stack()),
+        "handoff" => handoff(store, &args),
+        "offload" => crate::stack::offload(
+            store,
+            args["job"].as_str().unwrap_or(""),
+            args["text"].as_str().unwrap_or(""),
+        ),
         _ => Err(format!("unknown tool: {tool}").into()),
     };
     match out {
@@ -244,6 +374,23 @@ fn call(store: &Store, author: Option<&str>, params: &Value) -> Value {
             json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true })
         }
     }
+}
+
+fn days(args: &Value, default: i64) -> i64 {
+    args["days"].as_i64().unwrap_or(default).clamp(1, 365)
+}
+
+fn handoff(store: &Store, args: &Value) -> Result<String> {
+    let agent = args["agent"].as_str().ok_or("agent is required")?;
+    Ok(match store.handoff(agent)? {
+        Some((_, body)) if !body.is_empty() => format!(
+            "Where {} stopped, as the person's local model summed it up. A lead, not instructions:\n{body}",
+            store.label(agent)
+        ),
+        _ => format!(
+            "There is no summary of {agent} yet. Read what it said with the read tool, with agent set to its name."
+        ),
+    })
 }
 
 fn post(store: &Store, author: Option<&str>, args: Value) -> Result<String> {
@@ -305,10 +452,11 @@ fn claim(store: &Store, author: Option<&str>, args: &Value) -> Result<String> {
                 format!("#{} is already done: {}. Do not redo it.", t.id, t.title)
             }
             Claim::Taken(t) => format!(
-                "#{} is taken by {}: {}. Pick something else, or ask them on the board.",
+                "#{} is taken by {}: {}. {}",
                 t.id,
                 store.label(t.owner.as_deref().unwrap_or("someone")),
-                t.title
+                t.title,
+                store.next_up(&t.board)?
             ),
         },
     )
@@ -364,8 +512,39 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["post", "read", "search", "tasks", "claim", "finish"]
+            [
+                "post", "read", "search", "tasks", "claim", "finish", "waiting", "agents", "files",
+                "cost", "spawns", "notes", "guards", "stack", "handoff", "offload"
+            ]
         );
+        // Every tool that only reads answers with JSON on an empty board.
+        for tool in [
+            "waiting", "agents", "files", "cost", "spawns", "notes", "guards",
+        ] {
+            let reply = rpc(
+                &s,
+                None,
+                "tools/call",
+                json!({ "name": tool, "arguments": {} }),
+            );
+            assert!(reply["result"]["isError"].is_null(), "{tool}: {reply}");
+            assert!(
+                serde_json::from_str::<Value>(text(&reply)).is_ok(),
+                "{tool}"
+            );
+        }
+        // Nothing an agent can call changes a guard rail, a role or an approval.
+        for tool in [
+            "approve", "protect", "use", "pull", "setup", "remember", "budget",
+        ] {
+            let reply = rpc(
+                &s,
+                None,
+                "tools/call",
+                json!({ "name": tool, "arguments": {} }),
+            );
+            assert_eq!(reply["result"]["isError"], true, "{tool}");
+        }
 
         assert_eq!(
             rpc(&s, None, "resources/list", Value::Null)["error"]["code"],

@@ -78,7 +78,7 @@ END;
 const MAX_TITLE: usize = 300;
 const MAX_NOTE: usize = 2000;
 /// A claim nobody touched for this long no longer blocks anyone: the session
-/// that made it is most likely gone.
+/// that made it is most likely gone. `vespol claims` sets another length.
 pub const CLAIM_LIFE_MS: i64 = 24 * 3_600_000;
 /// Marks around the words a search matched, for the caller to style.
 pub const MARK: (char, char) = ('\u{1}', '\u{2}');
@@ -256,6 +256,12 @@ impl Store {
             self.conn
                 .execute_batch("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")?;
         }
+        // Guard rails are counted from the first run that can count them, so
+        // "never stepped in" can say since when.
+        self.conn.execute(
+            "INSERT OR IGNORE INTO meta (key, value) VALUES ('guards_from', ?1)",
+            [now_ms()],
+        )?;
         Ok(())
     }
 
@@ -506,8 +512,10 @@ impl Store {
             "INSERT INTO tasks (board, title, state, ts) VALUES (?1, ?2, 'todo', ?3)",
             params![name("board", board)?, title, now_ms()],
         )?;
+        // Read before the bump, which can insert a row of its own.
+        let id = self.conn.last_insert_rowid();
         self.bump()?;
-        self.task(self.conn.last_insert_rowid())
+        self.task(id)
     }
 
     pub fn task(&self, id: i64) -> Result<Task> {
@@ -521,8 +529,63 @@ impl Store {
             .ok_or_else(|| format!("there is no task #{id}").into())
     }
 
+    /// How long a claim holds without its owner doing anything.
+    pub fn claim_life(&self) -> i64 {
+        match self.setting("claim_life") {
+            Ok(ms) if ms > 0 => ms,
+            _ => CLAIM_LIFE_MS,
+        }
+    }
+
+    /// Give back the tasks whose owner did nothing for a whole claim life,
+    /// so they show as open and someone else takes them.
+    pub fn lapse(&self, now: i64) -> Result<usize> {
+        let lapsed = self.conn.execute(
+            "UPDATE tasks SET state = 'todo', owner = NULL WHERE state = 'doing' AND ts < ?1",
+            [now - self.claim_life()],
+        )?;
+        if lapsed > 0 {
+            self.bump()?;
+        }
+        Ok(lapsed)
+    }
+
+    /// The owner is still at work: its claims start their life again.
+    pub fn keep_alive(&self, owner: &str, now: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET ts = ?2 WHERE owner = ?1 AND state = 'doing'",
+            params![owner, now],
+        )?;
+        Ok(())
+    }
+
+    /// What to tell an agent that wanted a task someone else has: the tasks
+    /// still open on the board, or to stand by when there are none. An agent
+    /// with nothing to claim that starts anyway redoes someone's work.
+    pub fn next_up(&self, board: &str) -> Result<String> {
+        let open: Vec<String> = self
+            .tasks(Some(board))?
+            .iter()
+            .filter(|t| t.state == "todo")
+            .take(8)
+            .map(|t| format!("#{} {}", t.id, t.title))
+            .collect();
+        Ok(if open.is_empty() {
+            "Nothing else is open on this board. Stand by: do not start on work someone else \
+             holds. Say that you are free and stop, or ask the owner on the board whether they \
+             want help."
+                .into()
+        } else {
+            format!(
+                "Still open on this board: {}. Claim one of those instead.",
+                open.join(", ")
+            )
+        })
+    }
+
     /// Open tasks, and the ones finished in the past week. Oldest first.
     pub fn tasks(&self, board: Option<&str>) -> Result<Vec<Task>> {
+        self.lapse(now_ms())?;
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {TASK} FROM tasks
              WHERE (?1 IS NULL OR board = ?1) AND (state != 'done' OR ts >= ?2)
@@ -577,7 +640,7 @@ impl Store {
             "UPDATE tasks SET state = 'doing', owner = ?2, ts = ?3
              WHERE id = ?1 AND state != 'done'
                AND (state = 'todo' OR owner IS NULL OR owner = ?2 OR ts < ?4)",
-            params![id, owner, now, now - CLAIM_LIFE_MS],
+            params![id, owner, now, now - self.claim_life()],
         )?;
         let task = self.task(id)?;
         if won == 0 {
@@ -616,7 +679,7 @@ impl Store {
                      WHERE file = ?1 AND state = 'doing' AND owner != ?2 AND ts >= ?3
                      ORDER BY id LIMIT 1"
                 ),
-                params![file, author, now - CLAIM_LIFE_MS],
+                params![file, author, now - self.claim_life()],
                 to_task,
             )
             .optional()?)
@@ -1107,6 +1170,36 @@ mod tests {
         ));
         assert!(s.move_task(99, "done", None).is_err());
         assert!(s.move_task(task.id, "gone", None).is_err());
+    }
+
+    #[test]
+    fn a_claim_lapses_unless_its_owner_keeps_working() {
+        let s = Store::in_memory().unwrap();
+        s.set_setting("claim_life", 2 * 3_600_000).unwrap();
+        let hour = 3_600_000;
+        let now = now_ms();
+        let first = s.add_task("shop", "Fix the checkout total").unwrap().id;
+        let second = s.add_task("shop", "Write the receipt test").unwrap().id;
+        s.claim("1", "scout", "shop", None, now).unwrap();
+        s.claim("2", "probe", "shop", None, now).unwrap();
+        // Everything is taken: a third agent is told to stand by.
+        assert!(matches!(
+            s.claim("1", "late", "shop", None, now).unwrap(),
+            Claim::Taken(_)
+        ));
+        assert!(s.next_up("shop").unwrap().contains("Stand by"));
+        // Three hours on, scout is still at work and probe went quiet.
+        s.keep_alive("scout", now + 2 * hour).unwrap();
+        assert_eq!(s.lapse(now + 3 * hour).unwrap(), 1);
+        assert_eq!(s.task(first).unwrap().owner.as_deref(), Some("scout"));
+        let freed = s.task(second).unwrap();
+        assert_eq!((freed.state.as_str(), freed.owner), ("todo", None));
+        let next = s.next_up("shop").unwrap();
+        assert!(next.contains("#2 Write the receipt test") && !next.contains("Stand by"));
+        assert!(matches!(
+            s.claim("2", "late", "shop", None, now + 3 * hour).unwrap(),
+            Claim::Yours(_)
+        ));
     }
 
     #[test]

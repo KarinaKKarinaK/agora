@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use vespol::Result;
 use vespol::store::{NewMessage, Store};
+use vespol::trace::guard_name;
 use vespol::work::glob;
 
 /// A clash counts when two sessions change a file within this long.
@@ -115,6 +116,20 @@ impl Call<'_> {
             .id)
     }
 
+    /// Note that a guard rail stepped in, so `vespol unused` can tell the
+    /// ones that do something from the ones that never did.
+    fn fired(&self, kind: &str, folder: &str, pattern: &str) {
+        let now = now_ms();
+        let _ = self.store.add_event(
+            &format!("guard:{kind}:{}:{now}", self.author),
+            &self.session,
+            &self.author,
+            "guard",
+            &guard_name(kind, folder, pattern),
+            now,
+        );
+    }
+
     /// A key of its own, so the same text twice is stored twice.
     fn fresh(&self, what: &str) -> Option<String> {
         Some(format!("hook:{what}:{}:{}", self.author, now_ms()))
@@ -212,6 +227,13 @@ impl Call<'_> {
         if before && let Some(reason) = self.shield()? {
             held.push(reason);
         }
+        // Last of the three, so a call that is refused anyway is not counted.
+        if before
+            && held.is_empty()
+            && let Some(reason) = self.spawn_limit()?
+        {
+            held.push(reason);
+        }
         for file in edited(&self.note, &self.cwd) {
             if let Some(reason) = self.protected(&file)? {
                 // Refused every time, not once: the person said hands off.
@@ -237,6 +259,13 @@ impl Call<'_> {
             said.push_str(&warning);
         }
         self.keep_claims()?;
+        // A session that is still working keeps what it claimed. One that
+        // went quiet loses it after the claim life, so nobody waits on it.
+        if matches!(self.event.as_str(), "PostToolUse" | "AfterTool") {
+            let now = now_ms();
+            self.store.keep_alive(&self.author, now)?;
+            self.store.keep_alive(&self.session, now)?;
+        }
 
         // Claude Code hands a note from before a tool call to the agent only
         // once the call is done. So the call is refused, with the reason.
@@ -370,6 +399,7 @@ impl Call<'_> {
                 self.fresh("budget"),
             )?;
             self.store.flag_budget(&self.author, limit, id)?;
+            self.fired("budget", "", "");
             notify(&self.project(), &text);
         }
         Ok(Some(format!(
@@ -378,6 +408,36 @@ impl Call<'_> {
              budget, and do not try other tools.",
             count(used),
             count(limit)
+        )))
+    }
+
+    /// The person capped how many subagents one session may start. Agents
+    /// often hand work out before they know whether it splits, and each
+    /// subagent reads the project again at full price. Subagents started by
+    /// a subagent count toward the same session.
+    fn spawn_limit(&self) -> Result<Option<String>> {
+        if !matches!(self.note["tool_name"].as_str(), Some("Agent" | "Task")) {
+            return Ok(None);
+        }
+        let limit = self.store.setting("spawn_limit")?;
+        if limit <= 0 || self.store.count_up("spawns", &self.session, limit)? {
+            return Ok(None);
+        }
+        self.fired("spawn-limit", "", "");
+        if self.store.once("spawn-limit:told", &self.session)? {
+            self.tell_person(
+                format!(
+                    "Needs you: I wanted another subagent and the limit is {limit} per session. \
+                     I go on by myself. Raise it with `vespol spawn-limit {}`.",
+                    limit * 2
+                ),
+                self.fresh("spawns"),
+            )?;
+        }
+        Ok(Some(format!(
+            "the user allows {limit} subagents per session, and this session has started that \
+             many. Do this part yourself. If it cannot be done without another subagent, stop \
+             and ask the user."
         )))
     }
 
@@ -408,6 +468,7 @@ impl Call<'_> {
             // A pattern without a slash names a file wherever it is.
             let hit = patterns.iter().find(|p| hits(p, &inside, &name));
             if let Some(pattern) = hit {
+                self.fired("protect", &folder.to_string_lossy(), pattern);
                 return Ok(Some(format!(
                     "the user protected {file} (pattern `{pattern}`). Do not change it, with \
                      this tool or any other. If the task cannot be done without it, stop and \
@@ -426,9 +487,18 @@ impl Call<'_> {
         let Some(command) = self.note["tool_input"]["command"].as_str() else {
             return Ok(None);
         };
+        if own_only(command) {
+            return Ok(Some(
+                "installing tools, downloading models, choosing who runs what and starting \
+                 agents on tasks are for the user. Do not run `vespol setup`, `pull`, `use`, \
+                 `try`, `rate` or `distill`. Ask the user to run it."
+                    .into(),
+            ));
+        }
         for folder in self.cwd.ancestors() {
             for (pattern, _) in self.store.rules(&folder.to_string_lossy(), "block")? {
                 if blocked(&pattern, command) {
+                    self.fired("block", &folder.to_string_lossy(), &pattern);
                     return Ok(Some(format!(
                         "the user blocked shell commands that contain `{pattern}`. Do not run \
                          it, and do not reach the same result another way. If the task needs \
@@ -473,12 +543,13 @@ impl Call<'_> {
                         continue;
                     }
                     let (ok, output) = run_check(&command, folder, AFTER_TIMEOUT);
+                    self.fired("after", &folder.to_string_lossy(), &pattern);
                     if !ok {
                         said.push_str(&format!(
                             "vespol: the user runs `{command}` after every edit to files like \
                              `{pattern}`. After your edit to {file} it fails. Fix that before \
-                             you go on. Its output ends with:\n{}\n",
-                            tail(&output, 2000)
+                             you go on. {}",
+                            failure(&output, 2000)
                         ));
                     }
                     ran.push(command);
@@ -535,33 +606,26 @@ impl Call<'_> {
             return Ok(None);
         }
         let (ok, output) = run_check(&command, &folder, CHECK_TIMEOUT);
+        self.fired("check", &folder.to_string_lossy(), &command);
         if ok {
             self.store
                 .set_mark("check:passed", &self.author, now_ms())?;
             self.store.set_mark("check:failed", &self.author, 0)?;
             return Ok(None);
         }
-        let end: String = {
-            let clean: Vec<char> = output
-                .chars()
-                .filter(|c| !c.is_control() || *c == '\n')
-                .collect();
-            clean[clean.len().saturating_sub(3000)..].iter().collect()
-        };
         let fails = self.store.mark("check:failed", &self.author)? + 1;
         if fails > CHECK_TRIES {
             // Enough rounds. Let it stop, and put it in front of the person.
             self.store.set_mark("check:failed", &self.author, 0)?;
             self.store
                 .set_mark("check:passed", &self.author, now_ms())?;
-            let last: String = end
-                .chars()
-                .rev()
-                .take(600)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            // The person gets what failed too, when the output names it.
+            let what = digest(&output);
+            let last: String = if what.is_empty() {
+                tail(&output, 600)
+            } else {
+                what.chars().take(600).collect()
+            };
             self.tell_person(
                 format!(
                     "Needs you: `{command}` still fails after {CHECK_TRIES} tries. I stopped.\n{last}"
@@ -574,8 +638,8 @@ impl Call<'_> {
         self.store.set_mark("check:failed", &self.author, fails)?;
         Ok(Some(format!(
             "vespol: the user requires `{command}` to pass before you stop, and it fails (try \
-             {fails} of {CHECK_TRIES}). Fix what it reports, then finish. Its output ends \
-             with:\n{end}\n"
+             {fails} of {CHECK_TRIES}). Fix what it reports, then finish. {}",
+            failure(&output, 3000)
         )))
     }
 
@@ -657,6 +721,51 @@ fn hits(pattern: &str, inside: &str, name: &str) -> bool {
 
 /// Whether a shell command contains a blocked pattern. Runs of spaces count
 /// as one, so spacing does not get around it.
+/// Whether a shell command runs one of the vespol commands that only the
+/// person may run. They ask at a terminal, and a terminal can be faked.
+fn own_only(command: &str) -> bool {
+    let mut words = command.split(|c: char| c.is_whitespace() || ";&|()".contains(c));
+    while let Some(word) = words.next() {
+        if word.rsplit('/').next() != Some("vespol") {
+            continue;
+        }
+        let mut next = words.next();
+        if next == Some("--db") {
+            words.next();
+            next = words.next();
+        }
+        if matches!(
+            next,
+            Some("setup" | "pull" | "use" | "try" | "rate" | "distill")
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod own_tests {
+    #[test]
+    fn an_agent_may_not_run_what_only_the_person_decides() {
+        for bad in [
+            "vespol pull qwen3:8b",
+            "cd x && ./target/debug/vespol --db t.db use tasks a --command b",
+            "yes | vespol setup pi",
+        ] {
+            assert!(super::own_only(bad), "{bad}");
+        }
+        for fine in [
+            "cd ~/code/vespol && git pull",
+            "vespol stack",
+            "vespol tools cost",
+            "echo vespol; git pull",
+        ] {
+            assert!(!super::own_only(fine), "{fine}");
+        }
+    }
+}
+
 fn blocked(pattern: &str, command: &str) -> bool {
     let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     glob(&format!("*{}*", squeeze(pattern)), &squeeze(command))
@@ -708,6 +817,120 @@ fn tail(output: &str, most: usize) -> String {
     clean[clean.len().saturating_sub(most)..].iter().collect()
 }
 
+/// The lines of a failing command's output that name what failed and give
+/// the expected and actual values.
+// Kept simple: a list of markers tuned on cargo test, pytest, jest, go test and
+// compiler errors. A runner it does not know yields nothing, and the agent
+// gets the end of the output as before. Add markers as they turn up.
+fn digest(output: &str) -> String {
+    const NAMES: [&str; 8] = [
+        "FAILED ",
+        "--- FAIL",
+        "FAIL ",
+        "FAIL\t",
+        "not ok ",
+        "\u{2715} ",
+        "\u{d7} ",
+        "\u{25cf} ",
+    ];
+    const STARTS: [&str; 14] = [
+        "left:", "right:", "expected", "actual", "received", "got:", "got ", "want:", "want ",
+        "e   ", "assert", "error:", "error[", "--> ",
+    ];
+    const HOLDS: [&str; 6] = [
+        "panicked at",
+        "assertionerror",
+        "assertion failed",
+        "assertion `",
+        ": error",
+        " want ",
+    ];
+    let mut kept: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        let low = line.to_lowercase();
+        let names = (line.starts_with("test ") && line.ends_with("FAILED"))
+            || (line.starts_with("---- ") && line.ends_with(" ----"))
+            || NAMES.iter().any(|mark| line.starts_with(mark));
+        let values = STARTS.iter().any(|mark| low.starts_with(mark))
+            || HOLDS.iter().any(|mark| low.contains(mark));
+        if !names && !values {
+            continue;
+        }
+        let clean: String = line.chars().filter(|c| !c.is_control()).take(300).collect();
+        if !kept.contains(&clean) {
+            kept.push(clean);
+        }
+        if kept.len() == 40 {
+            break;
+        }
+    }
+    kept.join("\n")
+}
+
+/// What to hand an agent about a failing command: first what failed and the
+/// values, then the end of the output. Where it failed is not enough: an
+/// agent that is given the right value fixes it, one that is only pointed
+/// at the place mostly does not.
+pub(crate) fn failure(output: &str, most: usize) -> String {
+    let what = digest(output);
+    if what.is_empty() {
+        return format!("Its output ends with:\n{}\n", tail(output, most));
+    }
+    format!(
+        "What failed, with the expected and actual values where the output gives them:\n\
+         {what}\n\nIts output ends with:\n{}\n",
+        tail(output, most / 2)
+    )
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::{digest, failure};
+
+    #[test]
+    fn the_failing_test_and_its_values_come_first() {
+        let cargo = "running 2 tests\ntest cart::total ... ok\ntest cart::coupon ... FAILED\n\n\
+            failures:\n\n---- cart::coupon stdout ----\n\
+            thread 'cart::coupon' panicked at src/cart.rs:41:9:\n\
+            assertion `left == right` failed\n  left: 1999\n right: 2000\n\
+            note: run with `RUST_BACKTRACE=1`\n";
+        let got = digest(cargo);
+        for part in [
+            "test cart::coupon ... FAILED",
+            "panicked at src/cart.rs:41:9",
+            "left: 1999",
+            "right: 2000",
+        ] {
+            assert!(got.contains(part), "{part} is missing from {got}");
+        }
+        assert!(!got.contains("total ... ok") && !got.contains("RUST_BACKTRACE"));
+
+        let pytest = "    def test_total():\n>       assert total(cart) == 20.00\n\
+            E       assert 19.99 == 20.0\n\ntests/test_cart.py:8: AssertionError\n\
+            FAILED tests/test_cart.py::test_total - assert 19.99 == 20.0\n";
+        let got = digest(pytest);
+        assert!(got.contains("E       assert 19.99 == 20.0"));
+        assert!(got.contains("FAILED tests/test_cart.py::test_total"));
+
+        let jest = "  \u{25cf} cart \u{203a} total\n    Expected: 20\n    Received: 19.99\n";
+        assert_eq!(digest(jest).lines().count(), 3);
+        let go = "--- FAIL: TestTotal (0.00s)\n    cart_test.go:12: got 1999, want 2000\n";
+        assert_eq!(digest(go).lines().count(), 2);
+        let rustc = "error[E0308]: mismatched types\n --> src/cart.rs:7:5\n";
+        assert_eq!(digest(rustc).lines().count(), 2);
+    }
+
+    #[test]
+    fn output_it_cannot_read_is_handed_over_as_it_ends() {
+        let make = "make: *** [build] Error 2\nsomething went wrong\n";
+        assert_eq!(digest(make), "");
+        assert!(failure(make, 100).starts_with("Its output ends with:"));
+        let known = failure("test a ... FAILED\n", 100);
+        assert!(known.starts_with("What failed") && known.contains("Its output ends with:"));
+    }
+}
+
 #[cfg(test)]
 mod shield_tests {
     use super::{blocked, words, writes};
@@ -738,7 +961,7 @@ mod shield_tests {
 
 /// Run the person's check in `folder`. Returns whether it passed and what
 /// it printed. The command comes from `vespol check`, typed by the person.
-fn run_check(command: &str, folder: &Path, limit: Duration) -> (bool, String) {
+pub(crate) fn run_check(command: &str, folder: &Path, limit: Duration) -> (bool, String) {
     let log = std::env::temp_dir().join(format!("vespol-check-{}.log", std::process::id()));
     let run = || -> std::io::Result<bool> {
         let out = std::fs::File::create(&log)?;

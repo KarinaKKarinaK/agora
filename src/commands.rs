@@ -229,11 +229,12 @@ pub fn claim(store: &Store, what: &str, owner: &str, board: Option<String>) -> R
         Claim::Taken(t) => {
             let owner = t.owner.as_deref().unwrap_or("someone");
             return Err(format!(
-                "#{} is taken by {} since {}: {}",
+                "#{} is taken by {}, last active {}: {}\n{}",
                 t.id,
                 store.label(owner),
                 day(t.ts),
-                t.title
+                t.title,
+                store.next_up(&t.board)?
             )
             .into());
         }
@@ -671,6 +672,414 @@ pub fn budget(store: &Store, limit: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+const DAY: i64 = 86_400_000;
+
+/// A length of time, short: "38s", "42m", "2h", "1h 05m".
+fn span(ms: i64) -> String {
+    let seconds = ms.max(0) / 1000;
+    match (seconds / 3600, seconds % 3600 / 60) {
+        (0, 0) => format!("{seconds}s"),
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes:02}m"),
+    }
+}
+
+/// "90m", "2h" or "1d", as milliseconds.
+fn length(text: &str) -> Result<i64> {
+    let text = text.trim().to_lowercase();
+    let scale = match text.chars().last() {
+        Some('m') => 60_000,
+        Some('h') => 3_600_000,
+        Some('d') => DAY,
+        _ => 0,
+    };
+    let n: i64 = text[..text.len().saturating_sub(1)].parse().unwrap_or(0);
+    if scale == 0 || n < 1 || n * scale < 5 * 60_000 || n * scale > 30 * DAY {
+        return Err(format!(
+            "{text:?} is not a length of time. Try 30m, 2h or 1d: at least 5 minutes, at most 30 days"
+        )
+        .into());
+    }
+    Ok(n * scale)
+}
+
+/// Bring the board up to date with the Claude Code sessions that changed
+/// since `since`, so a report covers what just happened. The first time
+/// every session is read, because older boards did not keep what sessions
+/// did, only what they wrote.
+fn refresh(store: &Store, since: i64) -> Result<()> {
+    let dir = crate::home().join(".claude").join("projects");
+    if !dir.exists() {
+        return Ok(());
+    }
+    if store.setting("events_filled")? == 0 {
+        eprintln!(
+            "{}",
+            paint(
+                DIM,
+                "Reading your sessions once, for what they did. A long history takes a few minutes."
+            )
+        );
+        vespol::import::claude_code(store, &dir)?;
+        return store.set_setting("events_filled", 1);
+    }
+    let mut files = Vec::new();
+    vespol::import::find_files(&dir, &mut files)?;
+    for file in files {
+        let changed = std::fs::metadata(&file)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as i64);
+        if changed >= since {
+            let _ = vespol::import::claude_code(store, &file);
+        }
+    }
+    Ok(())
+}
+
+/// "1 session", "3 sessions".
+fn some(n: i64, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+fn share(part: i64, all: i64) -> String {
+    if all <= 0 {
+        return "none".into();
+    }
+    format!("{}%", (part * 100 + all / 2) / all)
+}
+
+/// Did delegating pay off? One block per session that started subagents.
+pub fn spawns(store: &Store, days: i64, limit: usize, json: bool) -> Result<()> {
+    let days = days.clamp(1, 365);
+    let since = now_ms() - days * DAY;
+    refresh(store, since)?;
+    let found = store.spawns(since, limit)?;
+    if json {
+        println!("{}", serde_json::to_string(&found)?);
+        return Ok(());
+    }
+    if found.is_empty() {
+        println!("No session started a subagent in the past {days} days, as far as vespol read.");
+        println!("{}", paint(DIM, "It reads Claude Code sessions."));
+        return Ok(());
+    }
+    let cwd = std::env::current_dir()?;
+    let row = |name: &str, text: String| println!("  {name:<11}{text}");
+    for s in &found {
+        let all = s.own_tokens + s.sub_tokens;
+        println!(
+            "{}  {}",
+            paint(GREEN, &plain_line(&s.label)),
+            paint(DIM, &day(s.started))
+        );
+        row(
+            "subagents",
+            format!(
+                "{} started, {} of the tokens ({} of {})",
+                s.spawned,
+                share(s.sub_tokens, all),
+                count(s.sub_tokens),
+                count(all)
+            ),
+        );
+        row(
+            "time",
+            format!(
+                "they worked {}, the session itself {}, and it waited on them for {}",
+                span(s.sub_ms),
+                span(s.own_ms),
+                span(s.waited_ms)
+            ),
+        );
+        if !s.early.is_empty() {
+            let tasks: Vec<String> = s.early.iter().take(4).map(|t| plain_line(t)).collect();
+            let more = match s.early.len() - tasks.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            row(
+                "early",
+                format!(
+                    "{} started before any command had come back: {}{more}",
+                    s.early.len(),
+                    tasks.join(", ")
+                ),
+            );
+        }
+        for (file, authors) in &s.shared {
+            let path = Path::new(file);
+            let names: Vec<String> = authors
+                .iter()
+                .map(|a| plain_line(&store.label(a)))
+                .collect();
+            row(
+                "same file",
+                format!(
+                    "{} was edited by {}",
+                    path.strip_prefix(&cwd).unwrap_or(path).display(),
+                    names.join(" and ")
+                ),
+            );
+        }
+    }
+    let sum = |f: fn(&vespol::trace::Spawns) -> i64| found.iter().map(f).sum::<i64>();
+    let (own, sub) = (sum(|s| s.own_tokens), sum(|s| s.sub_tokens));
+    println!(
+        "\n{}",
+        paint(
+            BOLD,
+            &format!(
+                "{} in the past {days} days: subagents took {} of the tokens, {} of {} were \
+                 started before any command had come back, {} edited by more than one.",
+                some(found.len() as i64, "session"),
+                share(sub, own + sub),
+                sum(|s| s.early.len() as i64),
+                sum(|s| s.spawned),
+                some(sum(|s| s.shared.len() as i64), "file")
+            )
+        )
+    );
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "An early start hands work out before the session knows whether it splits. A shared \
+             file means two subagents did overlapping work. Cap it: vespol spawn-limit 3"
+        )
+    );
+    Ok(())
+}
+
+pub fn spawn_limit(store: &Store, limit: Option<&str>) -> Result<()> {
+    if let Some(limit) = limit {
+        let n = match limit.trim() {
+            "off" => 0,
+            text => text
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (1..=1000).contains(n))
+                .ok_or("give a number of subagents, such as 3, or off")?,
+        };
+        store.set_setting("spawn_limit", n)?;
+    }
+    match store.setting("spawn_limit")? {
+        0 => println!("No limit on subagents. Set one: vespol spawn-limit 3"),
+        n => {
+            println!("A session may start {n} subagents. The next one is refused.");
+            println!(
+                "{}",
+                paint(
+                    DIM,
+                    "Subagents of subagents count too. The session is told to do the work \
+                     itself, and you hear about it once. Claude Code only. \
+                     Needs: vespol connect --memory"
+                )
+            );
+        }
+    }
+    Ok(())
+}
+
+/// How long a claim holds, and the claims that are live.
+pub fn claims(store: &Store, life: Option<&str>) -> Result<()> {
+    if let Some(life) = life {
+        let ms = match life.trim() {
+            "off" | "default" => 0,
+            text => length(text)?,
+        };
+        store.set_setting("claim_life", ms)?;
+    }
+    let life = store.claim_life();
+    println!(
+        "A claim lapses when its owner does nothing for {}.",
+        span(life)
+    );
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "Each tool call of the owner's session keeps it alive. A lapsed task is open again, \
+             and an agent that finds nothing open is told to stand by. Change it: vespol claims 2h"
+        )
+    );
+    let now = now_ms();
+    for t in store.tasks(None)?.iter().filter(|t| t.state == "doing") {
+        println!(
+            "  {}  {}",
+            task_line(store, t),
+            paint(DIM, &format!("lapses in {}", span(t.ts + life - now)))
+        );
+    }
+    Ok(())
+}
+
+/// Skills and slash commands installed for Claude Code: your own, this
+/// project's, and the ones plugins brought.
+fn installed() -> Vec<String> {
+    fn collect(dir: &Path, depth: usize, out: &mut std::collections::BTreeSet<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let kind = dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        for path in entries.flatten().map(|e| e.path()) {
+            let stem = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let skill = kind == "skills" && path.join("SKILL.md").exists();
+            let command = kind == "commands" && path.extension().is_some_and(|e| e == "md");
+            // A name that starts with an underscore is a shared include.
+            if (skill || command) && !stem.starts_with('_') {
+                out.insert(stem);
+            } else if path.is_dir() && depth > 0 && !stem.starts_with('.') {
+                collect(&path, depth - 1, out);
+            }
+        }
+    }
+    let mut out = Default::default();
+    let claude = crate::home().join(".claude");
+    for root in [
+        Some(claude.clone()),
+        std::env::current_dir().ok().map(|d| d.join(".claude")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        collect(&root.join("skills"), 0, &mut out);
+        collect(&root.join("commands"), 0, &mut out);
+    }
+    // Plugins keep theirs a few folders down: market, plugin, version.
+    collect(&claude.join("plugins").join("cache"), 5, &mut out);
+    out.into_iter().collect()
+}
+
+/// What is set up and did nothing lately: skills nobody called, guard rails
+/// that never stepped in, notes no session started with.
+pub fn unused(store: &Store, days: i64, json: bool) -> Result<()> {
+    let days = days.clamp(1, 365);
+    let now = now_ms();
+    let since = now - days * DAY;
+    refresh(store, since)?;
+
+    let called = store.counted("skill", since)?;
+    // A plugin's skill is called as plugin:skill.
+    let calls = |skill: &str| -> i64 {
+        called
+            .iter()
+            .filter(|(name, _)| *name == skill || name.rsplit(':').next() == Some(skill))
+            .map(|(_, n)| *n)
+            .sum()
+    };
+    let skills = installed();
+    let (mut used, idle): (Vec<&String>, Vec<&String>) =
+        skills.iter().partition(|skill| calls(skill) > 0);
+    used.sort_by_key(|skill| -calls(skill));
+
+    // Guard rails are only counted since the version that began to.
+    let from = store.setting("guards_from")?.max(since);
+    let guards = store.guards(from)?;
+    let quiet: Vec<_> = guards.iter().filter(|g| g.fired == 0).collect();
+    let notes = store.notes(None)?.len();
+    let idle_notes = store.idle_notes(since)?;
+
+    if json {
+        let out = serde_json::json!({ "days": days, "skills_installed": skills.len(),
+            "skills_unused": idle, "guards": guards, "guards_counted_from": from,
+            "notes_unused": idle_notes });
+        println!("{out}");
+        return Ok(());
+    }
+
+    println!(
+        "{}",
+        paint(
+            BOLD,
+            &format!(
+                "Skills and commands: {} installed, {} used in the past {days} days.",
+                skills.len(),
+                used.len()
+            )
+        )
+    );
+    if !used.is_empty() {
+        let most: Vec<String> = used
+            .iter()
+            .take(8)
+            .map(|skill| format!("{skill} {}", calls(skill)))
+            .collect();
+        println!("  Used most: {}", most.join(", "));
+    }
+    if !idle.is_empty() {
+        let names: Vec<&str> = idle.iter().map(|s| s.as_str()).collect();
+        println!("  Never used ({}): {}", idle.len(), names.join(", "));
+    }
+
+    let counted = span(now - from);
+    println!(
+        "{}",
+        paint(
+            BOLD,
+            &format!(
+                "Guard rails: {} set, {} never stepped in, counted over the past {counted}.",
+                guards.len(),
+                quiet.len()
+            )
+        )
+    );
+    let home = crate::home();
+    for g in &quiet {
+        let folder = Path::new(&g.folder);
+        let place = match folder.strip_prefix(&home) {
+            _ if g.folder.is_empty() => String::new(),
+            Ok(inside) => format!("  in ~/{}", inside.display()),
+            Err(_) => format!("  in {}", folder.display()),
+        };
+        println!("  {} {}{}", g.kind, g.pattern, paint(DIM, &place));
+    }
+
+    println!(
+        "{}",
+        paint(
+            BOLD,
+            &format!(
+                "Notes: {notes} saved, {} reached no session in the past {days} days.",
+                idle_notes.len()
+            )
+        )
+    );
+    for n in &idle_notes {
+        let scope = if n.project == "*" {
+            "every project"
+        } else {
+            &n.project
+        };
+        println!(
+            "  {:>3}  {}  {}",
+            n.id,
+            n.body,
+            paint(DIM, &format!("({scope})"))
+        );
+    }
+    println!(
+        "{}",
+        paint(
+            DIM,
+            "A skill counts as used when a Claude Code session called it or you typed its slash \
+             command. A guard rail that never stepped in may still be the one you want: it only \
+             shows that nothing tried. A note is unused when no session ran in its folder."
+        )
+    );
+    Ok(())
+}
+
 /// The past day as text to paste into a chat.
 pub fn standup(store: &Store, days: i64) -> Result<()> {
     let since = now_ms() - days.clamp(1, 60) * 86_400_000;
@@ -743,7 +1152,26 @@ pub fn standup(store: &Store, days: i64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{size_of_change, tokens};
+    use super::{length, share, size_of_change, span, tokens};
+
+    #[test]
+    fn times_read_the_way_people_write_them() {
+        assert_eq!(length("2h").unwrap(), 7_200_000);
+        assert_eq!(length(" 90M ").unwrap(), 5_400_000);
+        assert_eq!(length("1d").unwrap(), 86_400_000);
+        for bad in ["2", "h", "1m", "0h", "soon", "99d", ""] {
+            assert!(length(bad).is_err(), "{bad:?} was taken as a length");
+        }
+        assert_eq!(span(38_000), "38s");
+        assert_eq!(span(42 * 60_000), "42m");
+        assert_eq!(span(7_200_000), "2h");
+        assert_eq!(span(3_900_000), "1h 05m");
+        assert_eq!(span(-5), "0s");
+        assert_eq!(
+            (share(61, 100), share(2, 3), share(0, 0)),
+            ("61%".into(), "67%".into(), "none".into())
+        );
+    }
 
     #[test]
     fn a_change_is_sized_by_its_lines() {

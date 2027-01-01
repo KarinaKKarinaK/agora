@@ -65,6 +65,14 @@ fn session(store: &Store, file: &Path, done: &mut Imported) -> Result<()> {
             }
             continue;
         }
+        if let (Some(model), "turn_context", false) = (
+            payload["model"].as_str(),
+            record["type"].as_str().unwrap_or(""),
+            id.is_empty(),
+        ) {
+            store.set_model(&agent(&id), "openai", model)?;
+            continue;
+        }
         if id.is_empty() || record["type"] != "event_msg" {
             continue;
         }

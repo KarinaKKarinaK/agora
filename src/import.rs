@@ -21,7 +21,7 @@ pub struct Imported {
 // Kept simple: text a person never typed but that Claude Code stores as a
 // user turn. A prefix list, tuned by looking at real sessions. Extend as
 // needed.
-const HARNESS_TEXT: [&str; 7] = [
+pub(crate) const HARNESS_TEXT: [&str; 7] = [
     "<system-reminder>",
     "<command-",
     "<local-command-",
@@ -91,6 +91,8 @@ pub fn sync(store: &Store, path: &Path, seen: &mut HashMap<PathBuf, u64>) -> Res
                 continue;
             }
             done.files += 1;
+            // The tool calls of this file still waiting for their result.
+            let mut calls: HashMap<String, &'static str> = HashMap::new();
             for line in BufReader::new(fs::File::open(file)?).lines() {
                 let Ok(line) = line else { break };
                 let Ok(record) = serde_json::from_str::<Value>(&line) else {
@@ -106,6 +108,7 @@ pub fn sync(store: &Store, path: &Path, seen: &mut HashMap<PathBuf, u64>) -> Res
                     continue;
                 }
                 count_usage(store, &record)?;
+                note_events(store, &record, &mut calls)?;
                 let Some(message) = to_message(store, &record)? else {
                     continue;
                 };
@@ -144,7 +147,7 @@ fn is_subagent_meta(path: &Path) -> bool {
     path.to_string_lossy().ends_with(".meta.json")
 }
 
-pub(crate) fn find_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+pub fn find_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     if path.is_dir() {
         for entry in fs::read_dir(path)? {
             find_files(&entry?.path(), out)?;
@@ -199,6 +202,126 @@ fn count_usage(store: &Store, r: &Value) -> Result<()> {
         n("output_tokens"),
         ts,
     )
+}
+
+/// Keep what a record says the session did, beyond its words: a subagent
+/// started and came back, the first command result it saw, a file it
+/// edited, a skill it called. No tool input or output is kept, only that
+/// it happened, when, and the name.
+fn note_events(store: &Store, r: &Value, calls: &mut HashMap<String, &'static str>) -> Result<()> {
+    let role = r["type"].as_str().unwrap_or("");
+    let Some(id) = r["sessionId"].as_str() else {
+        return Ok(());
+    };
+    if !matches!(role, "user" | "assistant") {
+        return Ok(());
+    }
+    let session = session_agent(id);
+    let author = match r["agentId"].as_str() {
+        Some(id) => subagent(id),
+        None => session.clone(),
+    };
+    // (source, kind, name). Each kind that only matters once per agent has a
+    // source made from the agent's name, so later ones are dropped.
+    let mut found: Vec<(String, &str, String)> = Vec::new();
+    let member = format!("member:{author}");
+    if author != session && calls.insert(member.clone(), "member").is_none() {
+        found.push((member, "member", String::new()));
+    }
+    // The model a reply came from, noted when it changes.
+    if let Some(model) = r["message"]["model"].as_str()
+        && role == "assistant"
+        && !model.starts_with('<')
+        && calls
+            .insert(format!("model:{author}:{model}"), "model")
+            .is_none()
+    {
+        store.set_model(&author, "anthropic", model)?;
+    }
+    let mut command = |text: &str| {
+        let name = text.split_once("<command-name>")?.1;
+        let name = name.split_once("</command-name>")?.0.trim();
+        let uuid = r["uuid"].as_str()?;
+        Some((
+            format!("cmd:{uuid}"),
+            "skill",
+            name.trim_start_matches('/').to_string(),
+        ))
+    };
+    match &r["message"]["content"] {
+        Value::String(text) if role == "user" => found.extend(command(text)),
+        Value::Array(blocks) => {
+            for b in blocks {
+                let input = &b["input"];
+                let short = |text: &str| text.chars().take(80).collect::<String>();
+                match (b["type"].as_str(), b["id"].as_str()) {
+                    (Some("text"), _) if role == "user" => {
+                        found.extend(b["text"].as_str().and_then(&mut command));
+                    }
+                    (Some("tool_use"), Some(call)) => match b["name"].as_str().unwrap_or("") {
+                        "Agent" | "Task" => {
+                            calls.insert(call.to_string(), "spawn");
+                            let task = input["description"]
+                                .as_str()
+                                .or(input["subagent_type"].as_str())
+                                .unwrap_or("a subagent");
+                            found.push((call.to_string(), "spawn", short(task)));
+                        }
+                        "Skill" => {
+                            let skill = input["skill"].as_str().or(input["command"].as_str());
+                            if let Some(skill) = skill {
+                                found.push((call.to_string(), "skill", short(skill)));
+                            }
+                        }
+                        "Bash" => {
+                            calls.insert(call.to_string(), "run");
+                        }
+                        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+                            let file = input["file_path"]
+                                .as_str()
+                                .or(input["notebook_path"].as_str());
+                            if let Some(file) = file {
+                                found.push((
+                                    format!("edit:{author}:{file}"),
+                                    "edit",
+                                    file.to_string(),
+                                ));
+                            }
+                        }
+                        _ => {}
+                    },
+                    (Some("tool_result"), _) => {
+                        let call = b["tool_use_id"].as_str().unwrap_or("");
+                        match calls.remove(call) {
+                            Some("spawn") => {
+                                found.push((format!("end:{call}"), "spawned", String::new()))
+                            }
+                            Some("run") => {
+                                let first = format!("result:{author}");
+                                if calls.insert(first.clone(), "result").is_none() {
+                                    found.push((first, "result", String::new()));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let ts = match r["timestamp"].as_str() {
+        Some(iso) => store.iso_to_ms(iso)?.unwrap_or(0),
+        None => 0,
+    };
+    for (source, kind, name) in found {
+        store.add_event(&source, &session, &author, kind, &name, ts)?;
+    }
+    Ok(())
 }
 
 fn to_message(store: &Store, r: &Value) -> Result<Option<NewMessage>> {
@@ -396,6 +519,89 @@ mod tests {
         let all = s.read(&Query::default()).unwrap();
         assert_eq!(all[0].time, "2026-01-02 03:04:05");
         assert!(all.iter().all(|m| !m.body.contains("noise")));
+    }
+
+    #[test]
+    fn what_a_session_did_is_kept_without_its_tool_output() {
+        let dir = std::env::temp_dir().join(format!("vespol-events-{}", std::process::id()));
+        let at = |uuid: &str, role: &str, time: &str, content: Value| {
+            let mut r = record(uuid, role, content);
+            r["timestamp"] = json!(format!("2026-01-02T03:{time}.000Z"));
+            r
+        };
+        let call = |id: &str, name: &str, input: Value| json!([{ "type": "tool_use", "id": id, "name": name, "input": input }]);
+        let back = |id: &str| json!([{ "type": "tool_result", "tool_use_id": id, "content": "secret output" }]);
+        write(
+            &dir.join("demo").join(format!("{SESSION}.jsonl")),
+            &[
+                at(
+                    "e0",
+                    "user",
+                    "00:00",
+                    json!("<command-name>/humanizer</command-name>"),
+                ),
+                at(
+                    "e1",
+                    "assistant",
+                    "00:10",
+                    call("a1", "Agent", json!({ "description": "Find the bug" })),
+                ),
+                at(
+                    "e2",
+                    "assistant",
+                    "00:20",
+                    call("b1", "Bash", json!({ "command": "cargo test" })),
+                ),
+                at("e3", "user", "00:30", back("b1")),
+                at(
+                    "e4",
+                    "assistant",
+                    "00:40",
+                    call("s1", "Skill", json!({ "skill": "tdd" })),
+                ),
+                at(
+                    "e5",
+                    "assistant",
+                    "00:50",
+                    call("w1", "Edit", json!({ "file_path": "/w/a.rs" })),
+                ),
+                at(
+                    "e6",
+                    "assistant",
+                    "00:55",
+                    call("w2", "Edit", json!({ "file_path": "/w/a.rs" })),
+                ),
+                at(
+                    "e7",
+                    "assistant",
+                    "01:00",
+                    call("b2", "Bash", json!({ "command": "ls" })),
+                ),
+                at("e8", "user", "01:10", back("b2")),
+                at("e9", "user", "02:10", back("a1")),
+            ],
+        );
+        let s = Store::in_memory().unwrap();
+        claude_code(&s, &dir).unwrap();
+        claude_code(&s, &dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let got = &s.spawns(0, 10).unwrap()[0];
+        assert_eq!((got.session.as_str(), got.spawned), ("claude-11111111", 1));
+        // It was started 20 seconds before the first command came back.
+        assert_eq!(got.early, ["Find the bug"]);
+        assert_eq!(got.waited_ms, 120_000);
+        let skills = s.counted("skill", 0).unwrap();
+        assert_eq!((skills["humanizer"], skills["tdd"]), (1, 1));
+        // One edit per file and agent, one first result, and no tool output.
+        assert_eq!(s.counted("edit", 0).unwrap()["/w/a.rs"], 1);
+        assert_eq!(s.counted("result", 0).unwrap()[""], 1);
+        assert!(
+            s.read(&Query::default())
+                .unwrap()
+                .iter()
+                .all(|m| !m.body.contains("secret"))
+        );
     }
 
     #[test]
