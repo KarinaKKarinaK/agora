@@ -35,6 +35,6 @@
 <text x="24" y="138" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#c9ccd1" fill-opacity="1" text-anchor="start">with a script you run</text>
 </g>
 <path d="M1165.6 180 V214 H114.4 V188" fill="none" stroke="#8fe388" stroke-width="2" stroke-opacity="0.7" stroke-dasharray="5 6" marker-end="url(#a)"/>
-<rect x="490.0" y="200" width="300" height="28" rx="14" fill="#0a0a0b"/>
+<rect x="440" y="200" width="400" height="28" rx="14" fill="#0a0a0b"/>
 <text x="640.0" y="219" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#c9ccd1" fill-opacity="1" text-anchor="middle">then round again, and the score shows if it helped</text>
 </svg>
