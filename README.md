@@ -310,6 +310,8 @@ In the terminal both need a person at a keyboard, so an agent cannot confirm for
 
 The same things work from the map, under **Stack**:
 
+<img src="docs/ui-stack.jpg" width="520" alt="The Stack tab: a search box, then who does each job with a picker for tasks, escalate, helper and offload, then the local models with their size.">
+
 - **Search** across tools, models and settings.
 - **This machine:** the chip, cores, memory and free disk, and the largest listed model that runs well here. The rule of thumb is that a model needs about 1.3 times its file size in memory. Under half of your memory it runs well, under three quarters it is tight.
 - **Install a tool or download a model.** The first click shows the exact command, and for a model its size next to your free disk. Then you type the name before it starts. Only the fixed install lines of the eight listed tools and models from Ollama's library can be started this way. The page cannot send a command of its own, and the guard covers an agent that calls the second step.
