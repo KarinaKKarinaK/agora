@@ -1,6 +1,6 @@
 {
   "name": "vespol",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "One board for every AI coding agent you run. See what they are doing and answer the ones waiting on you.",
   "bin": { "vespol": "bin/vespol.js" },
   "files": ["bin/vespol.js"],
